@@ -4,8 +4,17 @@
 font-family = "MesloLGS Nerd Font Mono"
 font-size = 16
 
-# Theme
-theme = TokyoNight
+# Theme — colors come from dwm-oomaya's own themes.toml via theme-apply.sh,
+# which writes the palette to the Omarchy state path
+# ~/.local/state/omarchy/current/theme/ghostty.conf on every theme apply.
+# That state path is the single canonical theme file on X11 and Wayland
+# alike; this config reads it directly (no intermediate theme.conf file,
+# no Noctalia). The "?" makes the include optional, so a fresh install (no
+# state file yet) still starts cleanly with Ghostty defaults.
+# Do NOT set "theme = <name>" here: a named theme has no provider on this
+# setup, and an unresolvable name makes Ghostty report a config error on
+# every start ("theme ... not found").
+config-file = ?"~/.local/state/omarchy/current/theme/ghostty.conf"
 background-opacity = 0.90
 
 # Window Styling
