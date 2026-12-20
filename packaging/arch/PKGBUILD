@@ -51,8 +51,7 @@ optdepends=(
 )
 _tagver="${pkgver}-oomaya"
 source=("$pkgname-$_tagver.tar.gz::$url/archive/v$_tagver.tar.gz")
-# Run `updpkgsums` after publishing tag v${_tagver} (fail-closed placeholder; never SKIP).
-sha256sums=('0000000000000000000000000000000000000000000000000000000000000000')
+sha256sums=('a93797207df14dc2fcc6fd6d2e574d1424988ba101db514e407bd3e662774a99')
 
 build() {
   cd "$pkgname-$_tagver"
