@@ -1,0 +1,55 @@
+# binaries
+/dwm
+
+# User config (created from config.def.h, not tracked)
+config.h
+
+# Patch Fail
+*.rej
+*.orig
+
+# Object Files
+*.o
+
+nohup.out
+.DS_STORE
+livemedia.log
+program.log
+*.iso
+
+# Local editor settings that may contain machine-specific absolute paths
+.zed/settings.json
+
+/release/**
+/release
+
+# Local Vicinae AppImage extraction/staging tree
+/vicinae/
+
+# Local CI validation virtualenv
+/.ci-pykickstart/
+
+# Generated Astro documentation output and local dependencies.
+/docs/.astro/
+/docs/dist/
+/docs/node_modules/
+
+# Local Serena project metadata/cache
+/.serena/
+
+# IPC binaries, libraries, and test outputs
+/dwm-oomayad
+/liboomaya_ipc.a
+/liboomaya_daemon_core.a
+/tools/oomaya-ctl
+/tests/bench_ipc_roundtrip
+/tests/profile_suite_b
+/tests/test_daemon_core
+/tests/test_integration_live
+/tests/test_x11_bridge
+/tests/test_ipc_protocol
+/tests/test_phase2_core
+
+# Local agent session artifacts and task notes
+/.agents/artifacts/
+/.agents/tasks/

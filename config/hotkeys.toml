@@ -1,0 +1,292 @@
+# ╔══════════════════════════════════════════════════════════════════════╗
+# ║              DWM Hotkeys Configuration  ·  hotkeys.toml             ║
+# ╠══════════════════════════════════════════════════════════════════════╣
+# ║  LIVE RELOAD — save this file and changes apply instantly!           ║
+# ║  Manual reload:  kill -USR1 $(pidof dwm)                             ║
+# ╚══════════════════════════════════════════════════════════════════════╝
+#
+# ─────────────────────────────────────────────────────────────────────────────
+#  FORMAT — one binding per line:
+#    { mod="SUPER", key="x", desc="My app", func="spawn", exec=["myapp"] }
+#
+#  mod   Space-separated modifiers.  Use "" for no modifier.
+#          SUPER  SHIFT  CTRL  ALT
+#          Examples:  "SUPER"  "SUPER SHIFT"  "SUPER CTRL"  "SUPER CTRL SHIFT"
+#
+#  key   X11 key name.  Examples:
+#          Letters/numbers : "a"–"z", "0"–"9"
+#          Special         : "Return"  "space"  "Tab"  "Escape"  "Delete"
+#                            "F1"–"F12"  "Print"  "Home"  "End"  "Page_Up"
+#          Symbols         : "comma"  "period"  "semicolon"  "slash"  "equal"
+#                            "minus"  "bracket_left"  "bracket_right"  "grave"
+#          Media           : "XF86AudioMute"  "XF86AudioRaiseVolume"
+#                            "XF86AudioLowerVolume"  "XF86AudioPlay"
+#                            "XF86MonBrightnessUp"  "XF86MonBrightnessDown"
+#
+#  func  What to do:
+#          spawn             → exec=[...] or cmd="..."  run a program / shell
+#          killclient        → close focused window
+#          zoom              → promote window to/from master
+#          focusstack        → focus next/prev window          (i=1 or i=-1)
+#          movestack         → reorder window in stack          (i=1 or i=-1)
+#          incnmaster        → add/remove window from master    (i=1 or i=-1)
+#          setmfact          → resize master area               (f=0.05 or f=-0.05)
+#          setcfact          → resize window in stack slot      (f=0.25 / f=-0.25 / f=0.00)
+#          setlayout         → switch layout                    (layout_idx=0..13)
+#                               0=[]= Tile          1=[M] Monocle       2=[@] Spiral
+#                               3=[\\] Dwindle      4=H[] Deck          5=TTT Bstack
+#                               6==== Bstackhoriz   7=HHH Grid          8=### Nrowgrid
+#                               9=--- Horizgrid     10=::: Gaplessgrid  11=|M| CenteredMaster
+#                               12=>M> FloatingMaster 13=><> Floating
+#          cyclelayout       → cycle through layouts            (i=1 or i=-1)
+#          togglegaps        → toggle vanity gaps on/off
+#          defaultgaps       → reset default gaps
+#          incrgaps          → adjust all gaps                  (i=3 or i=-3)
+#          incrigaps         → adjust inner gaps                (i=3 or i=-3)
+#          incrogaps         → adjust outer gaps                (i=3 or i=-3)
+#          hidewin           → hide/stash focused window
+#          restorewin        → restore hidden window
+#          tabmode           → toggle monocle tabbed headers    (i=-1)
+#          togglefullscr     → toggle actual fullscreen
+#          togglefloating    → float or tile focused window
+#          fullscreen        → true fullscreen (hides bar)
+#          togglefakefullscreen → fullscreen look, bar still works
+#          togglebar         → show/hide the status bar
+#          shiftview         → directional tag cycling          (i=1 or i=-1)
+#          focusmon          → focus next/prev monitor           (i=1 or i=-1)
+#          tagmon            → send window to next/prev monitor  (i=1 or i=-1)
+#          view              → switch to a tag  (ui=-1 = show all)
+#          tag               → send window to a tag
+#          toggleview / toggletag → also show/tag alongside current
+#          restart           → restart dwm cleanly
+#          quit              → exit DWM
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ── VARIABLES ─────────────────────────────────────────────────────────────────
+# Define shortcuts here, then use $name in any exec or cmd value below.
+
+[vars]
+terminal = "ghostty"
+webapp   = "webapp-launch"
+
+# ── KEYBINDINGS ───────────────────────────────────────────────────────────────
+# One binding per line.  Save the file to reload instantly.
+# Comments inside the array are fine — they are skipped automatically.
+
+keys = [
+
+  # ── Launchers & Terminals ────────────────────────────────────────────────────
+  { mod="SUPER SHIFT",      key="Return",  desc="Primary Terminal (Ghostty/Kitty)", func="spawn", cmd="ghostty || kitty" },
+  { mod="SUPER",            key="a",       desc="Antigravity IDE",         func="spawn",       cmd="antigravity-ide" },
+  { mod="SUPER SHIFT",      key="a",       desc="Antigravity CLI",         func="spawn",       cmd="ghostty -e antigravity-cli || kitty -e antigravity-cli" },
+  { mod="SUPER",            key="s",       desc="Scratchpad Terminal",     func="spawn",       cmd="dwm-scratchpad" },
+  { mod="SUPER",            key="c",       desc="Control Center",          func="spawn",       cmd="dwm-controlcenter" },
+  { mod="ALT",              key="c",       desc="Control Center (VM safe)",func="spawn",       cmd="dwm-controlcenter" },
+  { mod="SUPER SHIFT",      key="c",       desc="Sovereign Flow Cockpit",  func="spawn",       cmd="dwm-flow" },
+  { mod="SUPER",            key="d",       desc="App Launcher",            func="spawn",       cmd="dmenu-desktop" },
+  { mod="ALT",              key="p",       desc="Dmenu Run",               func="spawn",       cmd="dmenu-run" },
+  { mod="ALT",              key="x",       desc="Power Menu",              func="spawn",       cmd="dmenu-power" },
+  { mod="ALT",              key="s",       desc="Settings Hub (VM safe)",  func="spawn",       cmd="dwm-settings-hub" },
+  { mod="ALT",              key="Tab",     desc="Window Switcher",         func="spawn",       cmd="dmenu-windows" },
+  { mod="SUPER SHIFT",      key="h",       desc="Dmenu Hub",               func="spawn",       cmd="dmenu-hub" },
+  { mod="SUPER CTRL",       key="q",       desc="Power Menu",              func="spawn",       cmd="dmenu-power" },
+  { mod="SUPER",            key="slash",   desc="Keybindings Mastery",     func="spawn",       cmd="dwm-keybinds" },
+  { mod="SUPER",            key="F1",      desc="Control Center",          func="spawn",       cmd="dwm-controlcenter" },
+  { mod="SUPER SHIFT",      key="s",       desc="Settings Hub",            func="spawn",       cmd="dwm-settings-hub" },
+  { mod="SUPER SHIFT",      key="r",       desc="Restart DWM",             func="restart" },
+  { mod="ALT SHIFT",        key="r",       desc="Restart DWM (VM safe)",   func="restart" },
+  { mod="SUPER CTRL",       key="r",       desc="Toggle Shell Mode",       func="spawn",       cmd="dwm-shell-mode toggle" },
+  { mod="SUPER",            key="w",       desc="Looking Glass (VM)",      func="spawn",       cmd="looking-glass-client -F" },
+  { mod="SUPER SHIFT",      key="w",       desc="Set border default",      func="setborderpx", i=2 },
+  { mod="SUPER",            key="Print",   desc="Screenshot Tool",         func="spawn",       cmd="dmenu-scrot" },
+
+  # ── Web apps ─────────────────────────────────────────────────────────────────
+  { mod="SUPER CTRL",       key="c",       desc="ChatGPT",                 func="spawn",       cmd="webapp-launch https://chatgpt.com/" },
+  { mod="SUPER CTRL",       key="g",       desc="Gemini",                  func="spawn",       cmd="webapp-launch https://gemini.google.com/" },
+  { mod="SUPER",            key="b",       desc="Toggle Bar",              func="togglebar" },
+
+  # ── Screenshots ───────────────────────────────────────────────────────────────
+  { mod="SUPER",            key="u",       desc="Screenshot Crop",         func="spawn",       cmd="dwm-screenshot clip" },
+  { mod="SUPER CTRL",       key="u",       desc="Screenshot Fullscreen",   func="spawn",       cmd="maim | xclip -selection clipboard -t image/png || xfce4-screenshooter -f -c" },
+  { mod="SUPER SHIFT",      key="p",       desc="Screenshot Area GUI",     func="spawn",       cmd="dwm-screenshot gui" },
+  { mod="SUPER",            key="p",       desc="Screenshot Active Screen",func="spawn",       cmd="dwm-screenshot screen" },
+  { mod="",                 key="Print",   desc="Screenshot Menu",         func="spawn",       cmd="dmenu-scrot" },
+  { mod="SHIFT",            key="Print",   desc="Screenshot Area to Clip", func="spawn",       cmd="dwm-screenshot clip" },
+  { mod="CTRL",             key="Print",   desc="Screenshot Full to Clip", func="spawn",       cmd="maim | xclip -selection clipboard -t image/png || xfce4-screenshooter -f -c" },
+
+  # ── Volume & Brightness ───────────────────────────────────────────────────────
+  { mod="",                 key="XF86AudioRaiseVolume",   desc="Volume up",     func="spawn",  cmd="dwm-volume up" },
+  { mod="",                 key="XF86AudioLowerVolume",   desc="Volume down",   func="spawn",  cmd="dwm-volume down" },
+  { mod="",                 key="XF86AudioMute",          desc="Mute toggle",   func="spawn",  cmd="dwm-volume mute" },
+  { mod="",                 key="XF86MonBrightnessUp",    desc="Brightness +",  func="spawn",  cmd="brightnessctl set 10%+" },
+  { mod="",                 key="XF86MonBrightnessDown",  desc="Brightness -",  func="spawn",  cmd="brightnessctl set 10%-" },
+
+  # ── Window Focus & Movement ───────────────────────────────────────────────────
+  { mod="SUPER",            key="j",       desc="Focus next window",       func="focusstack",  i=1 },
+  { mod="SUPER",            key="k",       desc="Focus prev window",       func="focusstack",  i=-1 },
+  { mod="SUPER SHIFT",      key="j",       desc="Move window down",        func="movestack",   i=1 },
+  { mod="SUPER SHIFT",      key="k",       desc="Move window up",          func="movestack",   i=-1 },
+  { mod="SUPER",            key="Return",  desc="Promote to master",       func="zoom" },
+  { mod="SUPER",            key="Tab",     desc="Cycle layouts forward",   func="cyclelayout", i=1 },
+  { mod="SUPER SHIFT",      key="Tab",     desc="Cycle layouts reverse",   func="cyclelayout", i=-1 },
+  { mod="SUPER",            key="q",       desc="Close window",            func="killclient" },
+  { mod="SUPER",            key="e",       desc="File Manager",            func="spawn",       cmd="xdg-open ~ || thunar || pcmanfm" },
+  { mod="SUPER CTRL",       key="e",       desc="Hide/stash window",       func="hidewin" },
+  { mod="SUPER CTRL SHIFT", key="e",       desc="Restore hidden window",   func="restorewin" },
+  { mod="SUPER",            key="Left",    desc="Prev tag (shiftview)",    func="shiftview",   i=-1 },
+  { mod="SUPER",            key="Right",   desc="Next tag (shiftview)",    func="shiftview",   i=1 },
+
+  # ── Master / Stack Sizing ─────────────────────────────────────────────────────
+  { mod="SUPER",            key="i",       desc="Add to master",           func="incnmaster",  i=1 },
+  { mod="SUPER SHIFT",      key="i",       desc="Remove from master",      func="incnmaster",  i=-1 },
+  { mod="SUPER",            key="h",       desc="Shrink master",           func="setmfact",    f=-0.05 },
+  { mod="SUPER",            key="l",       desc="Grow master",             func="setmfact",    f=0.05 },
+  { mod="SUPER CTRL",       key="h",       desc="Cfact grow",              func="setcfact",    f=0.25 },
+  { mod="SUPER CTRL",       key="l",       desc="Cfact shrink",            func="setcfact",    f=-0.25 },
+  { mod="SUPER SHIFT",      key="o",       desc="Cfact reset",             func="setcfact",    f=0.00 },
+
+  # ── Layouts ───────────────────────────────────────────────────────────────────
+  { mod="SUPER",            key="bracketright", desc="Next layout",        func="cyclelayout", i=1 },
+  { mod="SUPER",            key="bracketleft",  desc="Prev layout",        func="cyclelayout", i=-1 },
+  { mod="SUPER CTRL",       key="period",  desc="Next layout (alias)",     func="cyclelayout", i=1 },
+  { mod="SUPER CTRL",       key="comma",   desc="Prev layout (alias)",     func="cyclelayout", i=-1 },
+  { mod="SUPER",            key="t",       desc="Tile layout",             func="setlayout",   layout_idx=0 },
+  { mod="SUPER SHIFT",      key="f",       desc="Monocle layout",          func="setlayout",   layout_idx=1 },
+  { mod="SUPER",            key="m",       desc="Monocle layout",          func="setlayout",   layout_idx=1 },
+  { mod="SUPER CTRL SHIFT", key="g",       desc="Gaplessgrid layout",      func="setlayout",   layout_idx=10 },
+  { mod="SUPER CTRL SHIFT", key="t",       desc="Floating layout",         func="setlayout",   layout_idx=13 },
+  { mod="SUPER",            key="space",   desc="Toggle prev layout",      func="setlayout" },
+  { mod="SUPER SHIFT",      key="space",   desc="Toggle float/tile",       func="togglefloating" },
+  { mod="SUPER",            key="f",       desc="Toggle fullscreen",       func="togglefullscr" },
+  { mod="SUPER CTRL",       key="w",       desc="Toggle tab mode",         func="tabmode",     i=-1 },
+
+  # ── Vanity Gaps ───────────────────────────────────────────────────────────────
+  { mod="SUPER ALT",        key="0",       desc="Toggle vanity gaps",      func="togglegaps" },
+  { mod="SUPER ALT",        key="equal",   desc="Increase all gaps",       func="incrgaps",    i=5 },
+  { mod="SUPER ALT",        key="minus",   desc="Decrease all gaps",       func="incrgaps",    i=-5 },
+  { mod="SUPER ALT SHIFT",  key="equal",   desc="Default vanity gaps",     func="defaultgaps" },
+  { mod="SUPER CTRL",       key="t",       desc="Toggle vanity gaps (alias)", func="togglegaps" },
+  { mod="SUPER CTRL SHIFT", key="d",       desc="Default vanity gaps (alias)", func="defaultgaps" },
+  { mod="SUPER CTRL",       key="i",       desc="Increase all gaps (alias)", func="incrgaps",  i=5 },
+  { mod="SUPER CTRL",       key="d",       desc="Decrease all gaps (alias)", func="incrgaps",  i=-5 },
+  { mod="SUPER SHIFT",      key="i",       desc="Increase inner gaps",     func="incrigaps",   i=5 },
+  { mod="SUPER CTRL SHIFT", key="i",       desc="Decrease inner gaps",     func="incrigaps",   i=-5 },
+  { mod="SUPER CTRL",       key="o",       desc="Increase outer gaps",     func="incrogaps",   i=5 },
+  { mod="SUPER CTRL SHIFT", key="o",       desc="Decrease outer gaps",     func="incrogaps",   i=-5 },
+  { mod="SUPER CTRL",       key="6",       desc="Inner hori gaps +",       func="incrihgaps",  i=5 },
+  { mod="SUPER CTRL SHIFT", key="6",       desc="Inner hori gaps -",       func="incrihgaps",  i=-5 },
+  { mod="SUPER CTRL",       key="7",       desc="Inner vert gaps +",       func="incrivgaps",  i=5 },
+  { mod="SUPER CTRL SHIFT", key="7",       desc="Inner vert gaps -",       func="incrivgaps",  i=-5 },
+  { mod="SUPER CTRL",       key="8",       desc="Outer hori gaps +",       func="incrohgaps",  i=5 },
+  { mod="SUPER CTRL SHIFT", key="8",       desc="Outer hori gaps -",       func="incrohgaps",  i=-5 },
+  { mod="SUPER CTRL",       key="9",       desc="Outer vert gaps +",       func="incrovgaps",  i=5 },
+  { mod="SUPER CTRL SHIFT", key="9",       desc="Outer vert gaps -",       func="incrovgaps",  i=-5 },
+
+  # ── Border Controls ───────────────────────────────────────────────────────────
+  { mod="SUPER SHIFT",      key="minus",   desc="Decrease border size",    func="setborderpx", i=-1 },
+  { mod="SUPER SHIFT",      key="equal",   desc="Increase border size",    func="setborderpx", i=1 },
+
+  # ── Multi-monitor ─────────────────────────────────────────────────────────────
+  { mod="SUPER",            key="comma",   desc="Focus left monitor",      func="focusmon",    i=-1 },
+  { mod="SUPER",            key="period",  desc="Focus right monitor",     func="focusmon",    i=1 },
+  { mod="SUPER SHIFT",      key="comma",   desc="Send to left monitor",    func="tagmon",      i=-1 },
+  { mod="SUPER SHIFT",      key="period",  desc="Send to right monitor",   func="tagmon",      i=1 },
+
+  # ── Session / Power ───────────────────────────────────────────────────────────
+  { mod="SUPER",            key="0",       desc="Show all tags",           func="view",        ui=-1 },
+  { mod="SUPER SHIFT",      key="0",       desc="Tag window on all tags",  func="tag",         ui=-1 },
+  { mod="SUPER SHIFT",      key="q",       desc="Quit dwm",                func="quit" },
+  { mod="SUPER CTRL SHIFT", key="r",       desc="Reboot",                  func="spawn",       cmd="systemctl reboot" },
+  { mod="SUPER CTRL SHIFT", key="s",       desc="Suspend",                 func="spawn",       cmd="systemctl suspend" },
+
+]
+
+# ── TAG BINDINGS ──────────────────────────────────────────────────────────────
+# Each entry auto-generates 4 bindings for that tag number:
+#   SUPER + key                  → switch to tag
+#   SUPER + CTRL + key           → also show this tag alongside current
+#   SUPER + SHIFT + key          → send focused window to this tag
+#   SUPER + CTRL + SHIFT + key   → also show window on that tag
+#
+# key = X11 key name    tag = 0-based index  (0 = tag 1,  8 = tag 9)
+
+tag_keys = [
+  { key="1", tag=0 },
+  { key="2", tag=1 },
+  { key="3", tag=2 },
+  { key="4", tag=3 },
+  { key="5", tag=4 },
+  { key="6", tag=5 },
+  { key="7", tag=6 },
+  { key="8", tag=7 },
+  { key="9", tag=8 },
+]
+
+# ── CUSTOM SHORTCUTS ──────────────────────────────────────────────────────────
+# Add your own below.  Uncomment, fill in the fields, and save.
+#
+# { mod="SUPER SHIFT",  key="f",  desc="Firefox",   func="spawn",  exec=["firefox"] },
+# { mod="SUPER SHIFT",  key="c",  desc="VS Code",   func="spawn",  exec=["code"] },
+# { mod="SUPER SHIFT",  key="d",  desc="Discord",   func="spawn",  exec=["discord"] },
+# { mod="SUPER SHIFT",  key="s",  desc="Screenshot",func="spawn",  cmd="scrot -s ~/Pictures/screenshot.png" },
+
+
+# ── MOUSE BUTTON BINDINGS ─────────────────────────────────────────────────────
+#
+# Each { ... } entry in the buttons array maps a mouse click to a dwm action.
+#
+#  click   Where the click happens:
+#            ClkTagBar     → the tag/workspace bar
+#            ClkLtSymbol   → the layout symbol in the bar
+#            ClkStatusText → the status text (right side of bar)
+#            ClkWinTitle   → the window title in the bar
+#            ClkClientWin  → any client window
+#            ClkRootWin    → the desktop (no windows)
+#
+#  mod     Optional modifier (same format as hotkeys): "SUPER", "SUPER SHIFT", etc.
+#          Leave empty or omit for no modifier.
+#
+#  button  Mouse button number: 1=left  2=middle  3=right
+#
+#  func    Same functions as hotkeys.  For extra args: i=N, f=N, ui=N.
+#
+# ─────────────────────────────────────────────────────────────────────────────
+
+buttons = [
+  # ── Tag Bar ────────────────────────────────────────────────────────────────
+  { click="ClkTagBar",    mod="",       button=1,  func="view" },
+  { click="ClkTagBar",    mod="",       button=3,  func="toggleview" },
+  { click="ClkTagBar",    mod="",       button=4,  func="shiftview",    i=-1 },
+  { click="ClkTagBar",    mod="",       button=5,  func="shiftview",    i=1 },
+  { click="ClkTagBar",    mod="SUPER",  button=1,  func="tag" },
+  { click="ClkTagBar",    mod="SUPER",  button=3,  func="toggletag" },
+
+  # ── Layout Symbol ──────────────────────────────────────────────────────────
+  { click="ClkLtSymbol",  mod="",       button=1,  func="cyclelayout",  i=1 },
+  { click="ClkLtSymbol",  mod="",       button=3,  func="cyclelayout",  i=-1 },
+
+  # ── Tab Bar (Monocle) ──────────────────────────────────────────────────────
+  { click="ClkTabBar",    mod="",       button=1,  func="focuswin" },
+
+  # ── Status Text (Weather, Clock, Volume & Power) ───────────────────────────
+  # Signal 1: Weather (left=detail, right=full)
+  { click="ClkStatusText", signal=1, mod="", button=1, func="spawn", cmd="dwm-weather detail" },
+  { click="ClkStatusText", signal=1, mod="", button=3, func="spawn", cmd="dwm-weather full" },
+
+  # Signal 2: Clock (left=cycle format, right=toggle 12/24)
+  { click="ClkStatusText", signal=2, mod="", button=1, func="spawn", cmd="dwm-clock cycle" },
+  { click="ClkStatusText", signal=2, mod="", button=3, func="spawn", cmd="dwm-clock toggle" },
+
+  # Signal 3 / fallback: Volume & Power
+  { click="ClkStatusText", signal=3, mod="", button=1, func="spawn", cmd="dwm-volume mixer" },
+  { click="ClkStatusText", signal=3, mod="", button=3, func="spawn", cmd="dwm-volume mute" },
+  { click="ClkStatusText", mod="",           button=4, func="spawn", cmd="dwm-volume up" },
+  { click="ClkStatusText", mod="",           button=5, func="spawn", cmd="dwm-volume down" },
+
+  # ── Client Window Actions ──────────────────────────────────────────────────
+  { click="ClkClientWin", mod="SUPER",  button=1,  func="moveorplace",  i=2 },
+  { click="ClkClientWin", mod="SUPER",  button=2,  func="togglefloating" },
+  { click="ClkClientWin", mod="SUPER",  button=3,  func="resizemouse" },
+  { click="ClkClientWin", mod="SUPER SHIFT", button=1, func="dragmfact" },
+  { click="ClkClientWin", mod="SUPER SHIFT", button=3, func="dragcfact" },
+]

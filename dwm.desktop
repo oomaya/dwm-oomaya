@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Dynamic window manager (dwm-oomaya)
+Comment=Dynamic window manager (dwm-oomaya)
+Exec=@PREFIX@/bin/dwm
+Icon=dwm
+Type=Application

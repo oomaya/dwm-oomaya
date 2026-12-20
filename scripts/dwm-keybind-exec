@@ -1,0 +1,118 @@
+#!/bin/sh
+set -eu
+
+# Usage:
+#   dwm-keybind-exec "<func>" "<action>" "<xdotool_keys>"
+#   or with full TSV line:
+#   dwm-keybind-exec "<label>\t<desc>\t<cat>\t<func>\t<action>\t<xdotool_keys>"
+
+if [ "$#" -eq 0 ]; then
+	printf 'usage: %s <func> <action> <xdotool_keys>\n' "$0" >&2
+	exit 1
+fi
+
+func=""
+action=""
+xdotool_keys=""
+
+if [ "$#" -eq 1 ]; then
+	# Single TSV line input
+	line=$1
+	# Split by tab
+	func=$(printf '%s\n' "$line" | cut -f4)
+	action=$(printf '%s\n' "$line" | cut -f5)
+	xdotool_keys=$(printf '%s\n' "$line" | cut -f6)
+else
+	func=$1
+	action=${2:-}
+	xdotool_keys=${3:-}
+fi
+
+# shellcheck disable=SC2016
+dispatch_spawn() {
+	act=$1
+	case "$act" in
+	'exec:["$terminal"]'*)
+		if command -v dwm-terminal >/dev/null 2>&1; then
+			dwm-terminal >/dev/null 2>&1 &
+		elif command -v ghostty >/dev/null 2>&1; then
+			ghostty >/dev/null 2>&1 &
+		elif command -v kitty >/dev/null 2>&1; then
+			kitty >/dev/null 2>&1 &
+		else
+			xterm >/dev/null 2>&1 &
+		fi
+		;;
+	exec:\[*\])
+		# Parse JSON array safely without eval: ["cmd", "arg1", ...]
+		python3 -c 'import json, os, sys
+a = json.loads(sys.argv[1])
+if isinstance(a, list) and a and all(isinstance(x, str) for x in a):
+    os.execvp(a[0], a)' "${act#exec:}" >/dev/null 2>&1 &
+		;;
+	*)
+		if [ -n "$act" ]; then
+			python3 -c 'import os, shlex, sys
+a = shlex.split(sys.argv[1])
+if a:
+    os.execvp(a[0], a)' "$act" >/dev/null 2>&1 &
+		fi
+		;;
+	esac
+}
+
+# Only functions dwm-oomayad really performs belong here. It cannot toggle a tag
+# into the view, change dwm's layout, or pick a monitor direction, so those stay
+# on the key binding.
+dispatch_ipc() {
+	_func=$1
+	_act=$2
+
+	if ! command -v oomaya-ctl >/dev/null 2>&1; then
+		return 1
+	fi
+
+	case "$_func" in
+	view)
+		_tag="${_act#tag:}"
+		[ "$_tag" = "$_act" ] && _tag="${_act#i:}"
+		if [ -n "$_tag" ]; then
+			oomaya-ctl view "$_tag" >/dev/null 2>&1 && return 0
+		fi
+		;;
+	killclient)
+		oomaya-ctl kill >/dev/null 2>&1 && return 0
+		;;
+	focus | focusclient | focuswin)
+		_win="${_act#win:}"
+		if [ -n "$_win" ]; then
+			oomaya-ctl focus "$_win" >/dev/null 2>&1 && return 0
+		fi
+		;;
+	esac
+
+	return 1
+}
+
+dispatch_xdotool() {
+	keys=$1
+	if [ -z "$keys" ]; then
+		return 0
+	fi
+	if command -v xdotool >/dev/null 2>&1; then
+		# Small delay to let the modal window close and restore focus
+		(sleep 0.05 && xdotool key --clearmodifiers "$keys") >/dev/null 2>&1 &
+	else
+		printf 'dwm-keybind-exec: xdotool is required to simulate keypress for %s\n' "$keys" >&2
+	fi
+}
+
+if [ "$func" = "spawn" ] && [ -n "$action" ]; then
+	dispatch_spawn "$action"
+elif dispatch_ipc "$func" "$action"; then
+	exit 0
+elif [ -n "$xdotool_keys" ]; then
+	dispatch_xdotool "$xdotool_keys"
+elif [ -n "$action" ]; then
+	dispatch_spawn "$action"
+fi

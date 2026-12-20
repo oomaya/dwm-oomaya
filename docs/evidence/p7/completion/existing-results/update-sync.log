@@ -1,0 +1,8 @@
+==> Building current checkout
+make: Entering directory '<home>/baseline'
+make: Leaving directory '<home>/baseline'
+make: Entering directory '<home>/baseline'
+make: Leaving directory '<home>/baseline'
+All managed files match the checkout.
+==> Live installation is already current
+Runtime validation deferred: DISPLAY is unavailable.
