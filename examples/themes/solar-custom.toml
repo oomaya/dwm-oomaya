@@ -1,0 +1,14 @@
+# Drop-in custom theme example: ~/.config/dwm-oomaya/themes/solar-custom.toml
+# Select in oomaya.toml with: [appearance] theme = "solar-custom"
+
+normfgcolor = "#EEE8D5"
+normbgcolor = "#073642"
+normbordercolor = "#002B36"
+selfgcolor = "#FDF6E3"
+selbgcolor = "#586E75"
+selbordercolor = "#268BD2"
+
+term_bg = "#002B36"
+term_fg = "#839496"
+term_cursor = "#268BD2"
+dark_mode = true

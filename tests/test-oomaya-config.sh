@@ -43,7 +43,7 @@ PY
 	--builtin-themes "$repo_root/config/themes.toml" \
 	-o "$work/oomaya.toml" </dev/null >/dev/null
 
-"$cli" validate --json \
+"$cli" validate --strict --json \
 	--builtin-themes "$repo_root/config/themes.toml" \
 	"$work/oomaya.toml" >"$work/validate.json" </dev/null
 
@@ -359,5 +359,11 @@ if "$cli" set appearance.theme nonexistent-theme "$work/apply-src/oomaya.toml" \
 	fail "set should reject unknown theme"
 fi
 grep -Fq 'theme = "nord"' "$work/apply-src/oomaya.toml" || fail "oomaya.toml should remain unchanged after rejected set"
+
+# 8. Validate committed examples/ with --strict and verify docs drift check
+"$cli" validate --strict --json \
+	--builtin-themes "$repo_root/config/themes.toml" \
+	"$repo_root/examples/oomaya.minimal.toml" >"$work/examples-val.json" </dev/null
+"$repo_root/scripts/oomaya-gen-docs" --check </dev/null >/dev/null
 
 printf 'PASS: test-oomaya-config.sh\n'

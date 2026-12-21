@@ -313,3 +313,31 @@ Test writing rules:
   to try a change. Test real runs in a VM or container.
 - A real X11 session or nested X server is required before declaring
   runtime behavior fully validated; static checks alone do not prove it.
+
+## Agent-First Authoring Guide (Configs, Themes & Plugins)
+
+Any agent can read the schema and author valid configurations, themes, or plugins without
+touching C code:
+
+- **Canonical Schema:** `schema/oomaya.schema.json` (JSON Schema Draft 2020-12) or run `scripts/oomaya-config schema`.
+- **Single Source of Truth:** `${XDG_CONFIG_HOME:-$HOME/.config}/dwm-oomaya/oomaya.toml`
+- **Drop-In Extensions:**
+  - Custom themes: `~/.config/dwm-oomaya/themes/<name>.toml` (`$defs.ThemeDefinition`)
+  - Declarative plugins: `~/.config/dwm-oomaya/plugins/<name>/plugin.toml` (`$defs.PluginManifest`)
+- **Copy-Paste Examples:** `examples/oomaya.minimal.toml`, `examples/themes/solar-custom.toml`, `examples/plugins/hello-status/plugin.toml`.
+
+### Agent Verification Loop
+
+```sh
+scripts/oomaya-config validate --strict --json ~/.config/dwm-oomaya/oomaya.toml
+scripts/oomaya-config apply --dry-run ~/.config/dwm-oomaya/oomaya.toml
+scripts/oomaya-config apply ~/.config/dwm-oomaya/oomaya.toml
+```
+
+If validation fails, `oomaya-config apply` exits non-zero and leaves all existing files untouched.
+When updating `schema/oomaya.schema.json` or `config/*.toml`, regenerate reference docs and verify zero drift:
+
+```sh
+scripts/oomaya-gen-docs --write
+scripts/oomaya-gen-docs --check
+```

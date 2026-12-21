@@ -1,0 +1,12 @@
+# Drop-in plugin manifest example: ~/.config/dwm-oomaya/plugins/hello-status/plugin.toml
+
+name = "hello-status"
+version = "0.1.0"
+enabled = true
+description = "Minimal statusbar segment plugin example"
+kind = "statusbar"
+entrypoint = "status.sh"
+hooks = ["on_apply"]
+
+[settings]
+interval_sec = 30

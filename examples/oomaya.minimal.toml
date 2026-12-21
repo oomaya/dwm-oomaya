@@ -1,0 +1,54 @@
+# Minimal agent-authored dwm-oomaya configuration example
+# Validate: scripts/oomaya-config validate --strict examples/oomaya.minimal.toml
+# Preview:  scripts/oomaya-config apply --dry-run examples/oomaya.minimal.toml
+
+schema_version = 1
+
+keys = [
+  { mod = "SUPER SHIFT", key = "Return", desc = "Open terminal", func = "spawn", exec = ["$terminal"] },
+  { mod = "SUPER", key = "d", desc = "App launcher", func = "spawn", cmd = "dmenu-desktop" },
+  { mod = "SUPER", key = "q", desc = "Close window", func = "killclient" },
+  { mod = "SUPER", key = "j", desc = "Focus next window", func = "focusstack", i = 1 },
+  { mod = "SUPER", key = "k", desc = "Focus previous window", func = "focusstack", i = -1 },
+]
+
+tag_keys = [
+  { key = "1", tag = 0 },
+  { key = "2", tag = 1 },
+  { key = "3", tag = 2 },
+]
+
+buttons = [
+  { click = "ClkClientWin", mod = "SUPER", button = 1, func = "moveorplace", i = 2 },
+  { click = "ClkClientWin", mod = "SUPER", button = 3, func = "resizemouse" },
+]
+
+rules = [
+  { class = "ghostty", isterminal = 1 },
+  { class = "kitty", isterminal = 1 },
+]
+
+[vars]
+terminal = "ghostty"
+
+[shell]
+mode = "quickshell"
+
+[appearance]
+theme = "solar-custom"
+borderpx = 1
+
+[panel]
+workspaces = true
+volume = true
+bluetooth = true
+network = true
+power = true
+
+[accessibility]
+contrast = "standard"
+motion = "full"
+
+[notifications]
+do_not_disturb = false
+popup_timeout_ms = 6000
