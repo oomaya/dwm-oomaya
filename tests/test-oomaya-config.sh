@@ -114,7 +114,7 @@ selbgcolor = "#333333"
 selbordercolor = "#44AAFF"
 dark_mode = true
 EOF
-printf 'classic\n' >"$work/legacy/shell-mode"
+printf 'suckless\n' >"$work/legacy/shell-mode"
 
 "$cli" migrate \
 	--config-dir "$work/legacy" \
@@ -126,7 +126,7 @@ import sys, tomllib
 from pathlib import Path
 
 doc = tomllib.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-assert doc["shell"]["mode"] == "classic"
+assert doc["shell"]["mode"] == "suckless"
 assert list(doc["themes"].keys()) == ["my-custom"]
 assert doc["themes"]["my-custom"]["selbordercolor"] == "#44AAFF"
 PY
@@ -265,5 +265,99 @@ cat >"$work/bad-plugin/oomaya.toml" <<'EOF'
 schema_version = 1
 EOF
 expect_invalid "bad-plugin-traversal" "$work/bad-plugin/oomaya.toml" "without '..' traversal"
+
+# 7. Phase 3: apply --dry-run, atomic apply (Wave 1 + Wave 2), resolved-config.json, safe fallback, and set
+mkdir -p "$work/apply-src/themes" "$work/apply-target" "$work/apply-state"
+cp "$work/oomaya.toml" "$work/apply-src/oomaya.toml"
+cat >>"$work/apply-src/oomaya.toml" <<'EOF'
+
+[panel]
+workspaces = true
+volume = true
+bluetooth = false
+network = true
+power = true
+
+[accessibility]
+contrast = "high"
+motion = "reduced"
+
+[notifications]
+do_not_disturb = false
+popup_timeout_ms = 4500
+EOF
+
+# 7a. --dry-run produces diff and writes zero files
+"$cli" apply --dry-run --json \
+	--builtin-themes "$repo_root/config/themes.toml" \
+	--target-dir "$work/apply-target" \
+	--state-dir "$work/apply-state" \
+	"$work/apply-src/oomaya.toml" >"$work/dry-run.json" </dev/null
+[[ ! -e "$work/apply-target/hotkeys.toml" ]] || fail "dry-run must not write hotkeys.toml"
+[[ ! -e "$work/apply-state/resolved-config.json" ]] || fail "dry-run must not write resolved-config.json"
+
+# 7b. Real apply (--no-reload) projects all Wave 1 + Wave 2 files + resolved-config.json
+"$cli" apply --no-reload --json \
+	--builtin-themes "$repo_root/config/themes.toml" \
+	--target-dir "$work/apply-target" \
+	--state-dir "$work/apply-state" \
+	"$work/apply-src/oomaya.toml" >"$work/apply.json" </dev/null
+
+for f in hotkeys.toml themes.toml window-rules.toml shell-mode panel-widgets.conf accessibility.conf notification-settings.json; do
+	[[ -f "$work/apply-target/$f" ]] || fail "missing projected file: $f"
+done
+[[ -f "$work/apply-state/resolved-config.json" ]] || fail "missing resolved-config.json"
+
+# Verify 0600 permissions on protocol conf files
+assert_eq "600" "$(stat -c %a "$work/apply-target/panel-widgets.conf")" "panel-widgets.conf mode"
+assert_eq "600" "$(stat -c %a "$work/apply-target/accessibility.conf")" "accessibility.conf mode"
+
+# Verify downstream scripts accept projected Wave 2 files
+XDG_CONFIG_HOME="$work" "$repo_root/scripts/dwm-panel-settings" status </dev/null >/dev/null 2>&1 || true
+panel_status=$(XDG_CONFIG_HOME="$work/apply-xdg" sh -c 'mkdir -p "$XDG_CONFIG_HOME/dwm-oomaya"; cp "$1" "$XDG_CONFIG_HOME/dwm-oomaya/panel-widgets.conf"; chmod 600 "$XDG_CONFIG_HOME/dwm-oomaya/panel-widgets.conf"; "$2" status' _ "$work/apply-target/panel-widgets.conf" "$repo_root/scripts/dwm-panel-settings" </dev/null)
+grep -Fq $'widget\tbluetooth\tdisabled' <<<"$panel_status" || fail "dwm-panel-settings did not read projected bluetooth=disabled"
+
+acc_status=$(XDG_CONFIG_HOME="$work/apply-xdg" sh -c 'cp "$1" "$XDG_CONFIG_HOME/dwm-oomaya/accessibility.conf"; chmod 600 "$XDG_CONFIG_HOME/dwm-oomaya/accessibility.conf"; "$2" status' _ "$work/apply-target/accessibility.conf" "$repo_root/scripts/dwm-accessibility-settings" </dev/null)
+grep -Fq $'setting\tcontrast\thigh' <<<"$acc_status" || fail "dwm-accessibility-settings did not read projected contrast=high"
+grep -Fq $'setting\tmotion\treduced' <<<"$acc_status" || fail "dwm-accessibility-settings did not read projected motion=reduced"
+
+# 7c. Safe fallback: invalid oomaya.toml must fail apply and leave ALL projected files untouched
+before_hotkeys=$(sha256sum "$work/apply-target/hotkeys.toml" | awk '{print $1}')
+before_resolved=$(sha256sum "$work/apply-state/resolved-config.json" | awk '{print $1}')
+cp "$work/apply-src/oomaya.toml" "$work/apply-src/oomaya.toml.good"
+printf '\n[appearance]\ntheme = "nonexistent-broken-theme"\n' >>"$work/apply-src/oomaya.toml"
+if "$cli" apply --no-reload --json \
+	--builtin-themes "$repo_root/config/themes.toml" \
+	--target-dir "$work/apply-target" \
+	--state-dir "$work/apply-state" \
+	"$work/apply-src/oomaya.toml" >"$work/apply-fail.json" </dev/null; then
+	fail "apply should fail on invalid oomaya.toml"
+fi
+after_hotkeys=$(sha256sum "$work/apply-target/hotkeys.toml" | awk '{print $1}')
+after_resolved=$(sha256sum "$work/apply-state/resolved-config.json" | awk '{print $1}')
+assert_eq "$before_hotkeys" "$after_hotkeys" "hotkeys.toml preserved on failed apply"
+assert_eq "$before_resolved" "$after_resolved" "resolved-config.json preserved on failed apply"
+mv "$work/apply-src/oomaya.toml.good" "$work/apply-src/oomaya.toml"
+
+# 7d. oomaya-config set (valid + --apply, and invalid rejection)
+"$cli" set vars.terminal kitty "$work/apply-src/oomaya.toml" \
+	--apply --no-reload \
+	--builtin-themes "$repo_root/config/themes.toml" \
+	--target-dir "$work/apply-target" \
+	--state-dir "$work/apply-state" </dev/null >/dev/null
+grep -Fq 'terminal = "kitty"' "$work/apply-target/hotkeys.toml" || fail "set vars.terminal did not propagate to hotkeys.toml"
+
+"$cli" set appearance.theme nord "$work/apply-src/oomaya.toml" \
+	--apply --no-reload \
+	--builtin-themes "$repo_root/config/themes.toml" \
+	--target-dir "$work/apply-target" \
+	--state-dir "$work/apply-state" </dev/null >/dev/null
+grep -Fq 'theme = "nord"' "$work/apply-target/themes.toml" || fail "set appearance.theme did not propagate to themes.toml"
+
+if "$cli" set appearance.theme nonexistent-theme "$work/apply-src/oomaya.toml" \
+	--builtin-themes "$repo_root/config/themes.toml" </dev/null 2>/dev/null; then
+	fail "set should reject unknown theme"
+fi
+grep -Fq 'theme = "nord"' "$work/apply-src/oomaya.toml" || fail "oomaya.toml should remain unchanged after rejected set"
 
 printf 'PASS: test-oomaya-config.sh\n'

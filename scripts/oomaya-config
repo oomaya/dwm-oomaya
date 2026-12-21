@@ -7,9 +7,12 @@ Zero-dependency Python 3.11+ CLI using stdlib tomllib.
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import tomllib
@@ -18,7 +21,10 @@ from typing import Any
 
 SCHEMA_VERSION = 1
 
-VALID_SHELL_MODES = frozenset({"quickshell", "classic"})
+VALID_SHELL_MODES = frozenset({"quickshell", "suckless"})
+PANEL_WIDGET_IDS = ("workspaces", "volume", "bluetooth", "network", "power")
+VALID_CONTRAST_MODES = frozenset({"standard", "high"})
+VALID_MOTION_MODES = frozenset({"full", "reduced"})
 
 MOD_CANONICAL = {
     "SUPER": "SUPER",
@@ -127,6 +133,9 @@ ALLOWED_ROOT_KEYS = frozenset({
     "vars",
     "shell",
     "appearance",
+    "panel",
+    "accessibility",
+    "notifications",
     "themes",
     "plugins",
     "keys",
@@ -165,6 +174,13 @@ def default_config_dir() -> Path:
     if xdg.startswith("/"):
         return Path(xdg) / "dwm-oomaya"
     return Path.home() / ".config" / "dwm-oomaya"
+
+
+def default_state_dir() -> Path:
+    xdg = os.environ.get("XDG_STATE_HOME", "")
+    if xdg.startswith("/"):
+        return Path(xdg) / "dwm-oomaya"
+    return Path.home() / ".local" / "state" / "dwm-oomaya"
 
 
 def repo_root_from_script() -> Path:
@@ -532,6 +548,64 @@ def validate_and_resolve(
                 else:
                     borderpx = b
 
+    # 4b. Wave 2 optional sections: [panel], [accessibility], [notifications]
+    panel_out: dict[str, bool] | None = None
+    if "panel" in doc:
+        raw_panel = doc["panel"]
+        if not isinstance(raw_panel, dict):
+            res.error(src, "panel", "[panel] must be a table")
+        else:
+            panel_out = {w: True for w in PANEL_WIDGET_IDS}
+            for k, v in raw_panel.items():
+                if k not in PANEL_WIDGET_IDS:
+                    res.error(src, f"panel.{k}", f"Unknown panel widget '{k}' (allowed: {', '.join(PANEL_WIDGET_IDS)})")
+                elif not isinstance(v, bool):
+                    res.error(src, f"panel.{k}", f"panel.{k} must be a boolean")
+                else:
+                    panel_out[k] = v
+
+    accessibility_out: dict[str, str] | None = None
+    if "accessibility" in doc:
+        raw_acc = doc["accessibility"]
+        if not isinstance(raw_acc, dict):
+            res.error(src, "accessibility", "[accessibility] must be a table")
+        else:
+            accessibility_out = {"contrast": "standard", "motion": "full"}
+            for k, v in raw_acc.items():
+                if k == "contrast":
+                    if not isinstance(v, str) or v not in VALID_CONTRAST_MODES:
+                        res.error(src, "accessibility.contrast", f"contrast must be one of {sorted(VALID_CONTRAST_MODES)}")
+                    else:
+                        accessibility_out["contrast"] = v
+                elif k == "motion":
+                    if not isinstance(v, str) or v not in VALID_MOTION_MODES:
+                        res.error(src, "accessibility.motion", f"motion must be one of {sorted(VALID_MOTION_MODES)}")
+                    else:
+                        accessibility_out["motion"] = v
+                else:
+                    res.error(src, f"accessibility.{k}", f"Unknown accessibility property '{k}'")
+
+    notifications_out: dict[str, Any] | None = None
+    if "notifications" in doc:
+        raw_notif = doc["notifications"]
+        if not isinstance(raw_notif, dict):
+            res.error(src, "notifications", "[notifications] must be a table")
+        else:
+            notifications_out = {"do_not_disturb": False, "popup_timeout_ms": 6000}
+            for k, v in raw_notif.items():
+                if k == "do_not_disturb":
+                    if not isinstance(v, bool):
+                        res.error(src, "notifications.do_not_disturb", "do_not_disturb must be a boolean")
+                    else:
+                        notifications_out["do_not_disturb"] = v
+                elif k == "popup_timeout_ms":
+                    if not is_int(v) or v < 1000 or v > 60000:
+                        res.error(src, "notifications.popup_timeout_ms", "popup_timeout_ms must be an integer between 1000 and 60000")
+                    else:
+                        notifications_out["popup_timeout_ms"] = v
+                else:
+                    res.error(src, f"notifications.{k}", f"Unknown notifications property '{k}'")
+
     # 5. Builtin + drop-in + inline themes
     builtin_themes, bt_err = load_builtin_themes(builtin_themes_path)
     if bt_err:
@@ -751,7 +825,7 @@ def validate_and_resolve(
     if not res.ok:
         return res, None
 
-    resolved = {
+    resolved: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "vars": vars_map,
         "shell": {"mode": shell_mode},
@@ -767,6 +841,12 @@ def validate_and_resolve(
         "buttons": buttons_out,
         "rules": rules_out,
     }
+    if panel_out is not None:
+        resolved["panel"] = panel_out
+    if accessibility_out is not None:
+        resolved["accessibility"] = accessibility_out
+    if notifications_out is not None:
+        resolved["notifications"] = notifications_out
     return res, resolved
 
 
@@ -818,6 +898,10 @@ def render_oomaya_toml(
     tag_keys: list[dict[str, Any]],
     buttons: list[dict[str, Any]],
     rules: list[dict[str, Any]],
+    panel: dict[str, bool] | None = None,
+    accessibility: dict[str, str] | None = None,
+    notifications: dict[str, Any] | None = None,
+    plugins: list[dict[str, Any]] | None = None,
 ) -> str:
     lines: list[str] = [
         "# dwm-oomaya Single Source of Truth Configuration (oomaya.toml)",
@@ -885,15 +969,50 @@ def render_oomaya_toml(
             lines.append(f"{k} = {toml_value(tbody[k])}")
         lines.append("")
 
+    if panel is not None:
+        lines.append("[panel]")
+        for w in PANEL_WIDGET_IDS:
+            if w in panel:
+                lines.append(f"{w} = {toml_value(panel[w])}")
+        lines.append("")
+
+    if accessibility is not None:
+        lines.append("[accessibility]")
+        for k in ("contrast", "motion"):
+            if k in accessibility:
+                lines.append(f"{k} = {toml_value(accessibility[k])}")
+        lines.append("")
+
+    if notifications is not None:
+        lines.append("[notifications]")
+        for k in ("do_not_disturb", "popup_timeout_ms"):
+            if k in notifications:
+                lines.append(f"{k} = {toml_value(notifications[k])}")
+        lines.append("")
+
+    if plugins:
+        for p in plugins:
+            lines.append("[[plugins]]")
+            for k, v in p.items():
+                if not k.startswith("_"):
+                    lines.append(f"{k} = {toml_value(v)}")
+            lines.append("")
+
     return "\n".join(lines)
 
 
-def atomic_write_text(path: Path, content: str) -> None:
+def atomic_write_text(path: Path, content: str, mode: int | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(content)
+        if mode is not None:
+            os.chmod(tmp_name, mode)
+        elif path.exists():
+            os.chmod(tmp_name, path.stat().st_mode & 0o777)
+        else:
+            os.chmod(tmp_name, 0o644)
         os.replace(tmp_name, path)
     except Exception:
         try:
@@ -901,6 +1020,354 @@ def atomic_write_text(path: Path, content: str) -> None:
         except OSError:
             pass
         raise
+
+
+def render_projected_hotkeys(resolved: dict[str, Any]) -> str:
+    lines: list[str] = [
+        "# GENERATED BY oomaya-config apply — DO NOT EDIT DIRECTLY.",
+        "# Edit ~/.config/dwm-oomaya/oomaya.toml and run `oomaya-config apply`.",
+        "",
+    ]
+    vars_map = resolved.get("vars", {})
+    if vars_map:
+        lines.append("[vars]")
+        for k, v in vars_map.items():
+            lines.append(f"{k} = {toml_value(v)}")
+        lines.append("")
+
+    key_order = ("mod", "key", "desc", "func", "exec", "cmd", "layout_idx", "i", "ui", "f")
+    lines.append("keys = [")
+    for item in resolved.get("keys", []):
+        lines.append(f"  {format_inline_table(item, key_order)},")
+    lines.append("]")
+    lines.append("")
+
+    lines.append("tag_keys = [")
+    for item in resolved.get("tag_keys", []):
+        lines.append(f"  {format_inline_table(item, ('key', 'tag'))},")
+    lines.append("]")
+    lines.append("")
+
+    btn_order = ("click", "signal", "signum", "mod", "button", "func", "exec", "cmd", "layout_idx", "i", "ui", "f")
+    lines.append("buttons = [")
+    for item in resolved.get("buttons", []):
+        lines.append(f"  {format_inline_table(item, btn_order)},")
+    lines.append("]")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def render_projected_themes(resolved: dict[str, Any]) -> str:
+    lines: list[str] = [
+        "# GENERATED BY oomaya-config apply — DO NOT EDIT DIRECTLY.",
+        "# Edit ~/.config/dwm-oomaya/oomaya.toml (or themes/<name>.toml) and run `oomaya-config apply`.",
+        "",
+        "[active]",
+        f"theme = {toml_value(resolved['appearance']['theme'])}",
+        "",
+        "[appearance]",
+        f"borderpx = {resolved['appearance']['borderpx']}",
+        "",
+    ]
+    theme_key_order = (*REQUIRED_THEME_COLORS, *OPTIONAL_THEME_COLORS, "dark_mode", "gtk_theme")
+    for tname, tbody in resolved.get("themes", {}).items():
+        lines.append(f"[theme.{tname}]")
+        ordered = [k for k in theme_key_order if k in tbody]
+        ordered.extend(k for k in tbody if k not in ordered)
+        for k in ordered:
+            lines.append(f"{k} = {toml_value(tbody[k])}")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def render_projected_rules(resolved: dict[str, Any]) -> str:
+    lines: list[str] = [
+        "# GENERATED BY oomaya-config apply — DO NOT EDIT DIRECTLY.",
+        "# Edit ~/.config/dwm-oomaya/oomaya.toml and run `oomaya-config apply`.",
+        "",
+        "rules = [",
+    ]
+    rule_order = (
+        "class", "instance", "title", "tags", "isfloating",
+        "alwaysontop", "isterminal", "noswallow", "monitor", "unmanaged"
+    )
+    for item in resolved.get("rules", []):
+        lines.append(f"  {format_inline_table(item, rule_order)},")
+    lines.append("]")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def render_projected_panel(panel: dict[str, bool]) -> str:
+    lines = ["panel-settings-protocol\t1\t0"]
+    for w in PANEL_WIDGET_IDS:
+        val = "enabled" if panel.get(w, True) else "disabled"
+        lines.append(f"{w}\t{val}")
+    return "\n".join(lines) + "\n"
+
+
+def render_projected_accessibility(acc: dict[str, str]) -> str:
+    return (
+        "accessibility-settings-protocol\t1\t0\n"
+        f"contrast\t{acc.get('contrast', 'standard')}\n"
+        f"motion\t{acc.get('motion', 'full')}\n"
+    )
+
+
+def render_projected_notifications(notif: dict[str, Any]) -> str:
+    payload = {
+        "version": 1,
+        "doNotDisturb": bool(notif.get("do_not_disturb", False)),
+        "popupTimeoutMs": int(notif.get("popup_timeout_ms", 6000)),
+    }
+    return json.dumps(payload, separators=(",", ":")) + "\n"
+
+
+def trigger_live_reload(target_dir: Path) -> dict[str, Any]:
+    report: dict[str, Any] = {"dwm_sigusr1": "skipped", "theme_apply": "skipped"}
+    uid = str(os.getuid())
+    if shutil.which("pkill"):
+        proc = subprocess.run(
+            ["pkill", "-USR1", "-u", uid, "-x", "dwm"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        report["dwm_sigusr1"] = "sent" if proc.returncode == 0 else "no-running-dwm"
+
+    if os.environ.get("DISPLAY"):
+        theme_apply = repo_root_from_script() / "scripts" / "theme-apply.sh"
+        if not theme_apply.is_file():
+            found = shutil.which("theme-apply.sh")
+            theme_apply = Path(found) if found else theme_apply
+        if theme_apply.is_file() and os.access(theme_apply, os.X_OK):
+            env = dict(os.environ)
+            env.setdefault("XDG_CONFIG_HOME", str(target_dir.parent))
+            proc = subprocess.run(
+                [str(theme_apply)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                text=True,
+                env=env,
+                check=False,
+            )
+            report["theme_apply"] = "ok" if proc.returncode == 0 else f"failed(rc={proc.returncode})"
+    return report
+
+
+def cmd_apply(args: argparse.Namespace) -> int:
+    cfg_dir = default_config_dir()
+    config_path = Path(args.config) if args.config else cfg_dir / "oomaya.toml"
+    target_dir = Path(args.target_dir) if args.target_dir else config_path.parent
+    state_dir = Path(args.state_dir) if args.state_dir else default_state_dir()
+    themes_dir = Path(args.themes_dir) if args.themes_dir else config_path.parent / "themes"
+    plugins_dir = Path(args.plugins_dir) if args.plugins_dir else config_path.parent / "plugins"
+    builtin_path = find_builtin_themes_path(args.builtin_themes)
+
+    # Zero-touch gate: validate BEFORE touching any target or state file
+    res, resolved = validate_and_resolve(
+        config_path, themes_dir, plugins_dir, builtin_path, strict=args.strict
+    )
+    if not res.ok or resolved is None:
+        if args.json:
+            print(json.dumps({"ok": False, "applied": [], "errors": res.errors, "warnings": res.warnings}, indent=2))
+        else:
+            for e in res.errors:
+                print(f"ERROR {e['path']} [{e['field']}]: {e['message']}", file=sys.stderr)
+            print("oomaya-config apply: validation failed; existing files preserved untouched.", file=sys.stderr)
+        return 1
+
+    plan: list[tuple[Path, str, int]] = [
+        (target_dir / "hotkeys.toml", render_projected_hotkeys(resolved), 0o644),
+        (target_dir / "themes.toml", render_projected_themes(resolved), 0o644),
+        (target_dir / "window-rules.toml", render_projected_rules(resolved), 0o644),
+        (target_dir / "shell-mode", resolved["shell"]["mode"] + "\n", 0o644),
+        (state_dir / "resolved-config.json", json.dumps(resolved, indent=2, ensure_ascii=False) + "\n", 0o644),
+    ]
+    if "panel" in resolved:
+        plan.append((target_dir / "panel-widgets.conf", render_projected_panel(resolved["panel"]), 0o600))
+    if "accessibility" in resolved:
+        plan.append((target_dir / "accessibility.conf", render_projected_accessibility(resolved["accessibility"]), 0o600))
+    if "notifications" in resolved:
+        plan.append((target_dir / "notification-settings.json", render_projected_notifications(resolved["notifications"]), 0o644))
+
+    changed_paths: list[str] = []
+    unchanged_paths: list[str] = []
+    diffs: list[str] = []
+
+    for dest, new_text, _mode in plan:
+        old_text = dest.read_text(encoding="utf-8") if dest.is_file() else ""
+        if old_text == new_text:
+            unchanged_paths.append(str(dest))
+        else:
+            changed_paths.append(str(dest))
+            if args.dry_run:
+                diff = "".join(
+                    difflib.unified_diff(
+                        old_text.splitlines(keepends=True),
+                        new_text.splitlines(keepends=True),
+                        fromfile=f"a/{dest.name}",
+                        tofile=f"b/{dest.name}",
+                    )
+                )
+                diffs.append(diff)
+
+    if args.dry_run:
+        if args.json:
+            print(json.dumps({
+                "ok": True,
+                "dry_run": True,
+                "would_change": changed_paths,
+                "unchanged": unchanged_paths,
+                "warnings": res.warnings,
+            }, indent=2))
+        else:
+            for d in diffs:
+                sys.stdout.write(d)
+            print(f"DRY-RUN: {len(changed_paths)} file(s) would change, {len(unchanged_paths)} unchanged.")
+        return 0
+
+    for dest, new_text, mode in plan:
+        if str(dest) in changed_paths:
+            atomic_write_text(dest, new_text, mode=mode)
+
+    reload_report: dict[str, Any] = {"dwm_sigusr1": "disabled", "theme_apply": "disabled"}
+    if not args.no_reload:
+        reload_report = trigger_live_reload(target_dir)
+
+    if args.json:
+        print(json.dumps({
+            "ok": True,
+            "applied": changed_paths,
+            "unchanged": unchanged_paths,
+            "reload": reload_report,
+            "warnings": res.warnings,
+        }, indent=2))
+    else:
+        for w in res.warnings:
+            print(f"WARN  {w['path']} [{w['field']}]: {w['message']}", file=sys.stderr)
+        print(
+            f"APPLIED {config_path} -> {len(changed_paths)} updated, {len(unchanged_paths)} unchanged "
+            f"(dwm={reload_report['dwm_sigusr1']}, theme_apply={reload_report['theme_apply']})"
+        )
+    return 0
+
+
+def parse_typed_set_value(dotted_key: str, raw_value: str) -> tuple[str, str, Any] | tuple[None, None, str]:
+    parts = dotted_key.split(".")
+    if len(parts) != 2:
+        return None, None, "Key must be <section>.<field> (e.g., vars.terminal, appearance.theme, shell.mode)"
+    section, field = parts
+    if section == "vars":
+        if not VAR_NAME_RE.match(field) or not raw_value:
+            return None, None, f"Invalid vars key or empty value: {dotted_key}"
+        return section, field, raw_value
+    if section == "shell" and field == "mode":
+        return section, field, raw_value
+    if section == "appearance":
+        if field == "theme":
+            return section, field, raw_value
+        if field == "borderpx":
+            try:
+                return section, field, int(raw_value)
+            except ValueError:
+                return None, None, "appearance.borderpx must be an integer"
+    if section == "panel" and field in PANEL_WIDGET_IDS:
+        low = raw_value.lower()
+        if low in {"true", "1", "enabled", "on"}:
+            return section, field, True
+        if low in {"false", "0", "disabled", "off"}:
+            return section, field, False
+        return None, None, f"{dotted_key} must be true/false or enabled/disabled"
+    if section == "accessibility" and field in {"contrast", "motion"}:
+        return section, field, raw_value
+    if section == "notifications":
+        if field == "do_not_disturb":
+            low = raw_value.lower()
+            if low in {"true", "1", "on"}:
+                return section, field, True
+            if low in {"false", "0", "off"}:
+                return section, field, False
+            return None, None, "notifications.do_not_disturb must be true or false"
+        if field == "popup_timeout_ms":
+            try:
+                return section, field, int(raw_value)
+            except ValueError:
+                return None, None, "notifications.popup_timeout_ms must be an integer"
+    return None, None, f"Unsupported set key '{dotted_key}'"
+
+
+def cmd_set(args: argparse.Namespace) -> int:
+    cfg_dir = default_config_dir()
+    config_path = Path(args.config) if args.config else cfg_dir / "oomaya.toml"
+    themes_dir = Path(args.themes_dir) if args.themes_dir else config_path.parent / "themes"
+    plugins_dir = Path(args.plugins_dir) if args.plugins_dir else config_path.parent / "plugins"
+    builtin_path = find_builtin_themes_path(args.builtin_themes)
+
+    section, field, typed_val = parse_typed_set_value(args.key, args.value)
+    if section is None or field is None:
+        print(f"oomaya-config set: {typed_val}", file=sys.stderr)
+        return 1
+
+    doc, err = load_toml_file(config_path)
+    if err or doc is None:
+        print(f"oomaya-config set: {err}", file=sys.stderr)
+        return 1
+
+    updated = dict(doc)
+    sec_dict = dict(updated.get(section, {})) if isinstance(updated.get(section), dict) else {}
+    sec_dict[field] = typed_val
+    updated[section] = sec_dict
+
+    rendered = render_oomaya_toml(
+        vars_map=updated.get("vars", {}) if isinstance(updated.get("vars"), dict) else {},
+        shell_mode=updated.get("shell", {}).get("mode", "quickshell") if isinstance(updated.get("shell"), dict) else "quickshell",
+        active_theme=updated.get("appearance", {}).get("theme", "tokyonight") if isinstance(updated.get("appearance"), dict) else "tokyonight",
+        borderpx=updated.get("appearance", {}).get("borderpx", 1) if isinstance(updated.get("appearance"), dict) else 1,
+        custom_themes=updated.get("themes", {}) if isinstance(updated.get("themes"), dict) else {},
+        keys=updated.get("keys", []) if isinstance(updated.get("keys"), list) else [],
+        tag_keys=updated.get("tag_keys", []) if isinstance(updated.get("tag_keys"), list) else [],
+        buttons=updated.get("buttons", []) if isinstance(updated.get("buttons"), list) else [],
+        rules=updated.get("rules", []) if isinstance(updated.get("rules"), list) else [],
+        panel=updated.get("panel") if isinstance(updated.get("panel"), dict) else None,
+        accessibility=updated.get("accessibility") if isinstance(updated.get("accessibility"), dict) else None,
+        notifications=updated.get("notifications") if isinstance(updated.get("notifications"), dict) else None,
+        plugins=updated.get("plugins") if isinstance(updated.get("plugins"), list) else None,
+    )
+
+    with tempfile.TemporaryDirectory(prefix="oomaya-set-check.") as tmpdir:
+        check_path = Path(tmpdir) / "oomaya.toml"
+        check_path.write_text(rendered, encoding="utf-8", newline="\n")
+        res, _ = validate_and_resolve(check_path, themes_dir, plugins_dir, builtin_path, strict=False)
+        if not res.ok:
+            for e in res.errors:
+                print(f"ERROR [{e['field']}]: {e['message']}", file=sys.stderr)
+            print("oomaya-config set: rejected invalid update; oomaya.toml unchanged.", file=sys.stderr)
+            return 1
+
+    atomic_write_text(config_path, rendered)
+    if args.apply:
+        apply_ns = argparse.Namespace(
+            config=str(config_path),
+            target_dir=args.target_dir,
+            state_dir=args.state_dir,
+            themes_dir=args.themes_dir,
+            plugins_dir=args.plugins_dir,
+            builtin_themes=args.builtin_themes,
+            dry_run=False,
+            no_reload=args.no_reload,
+            strict=False,
+            json=args.json,
+        )
+        return cmd_apply(apply_ns)
+
+    if args.json:
+        print(json.dumps({"ok": True, "config": str(config_path), "key": args.key, "value": typed_val}, indent=2))
+    else:
+        print(f"SET {args.key} = {typed_val!r} in {config_path}")
+    return 0
 
 
 def cmd_schema(args: argparse.Namespace) -> int:
@@ -1014,6 +1481,8 @@ def cmd_migrate(args: argparse.Namespace) -> int:
     shell_mode = "quickshell"
     if shell_mode_path.is_file():
         raw_mode = shell_mode_path.read_text(encoding="utf-8").strip()
+        if raw_mode == "classic":
+            raw_mode = "suckless"
         if raw_mode in VALID_SHELL_MODES:
             shell_mode = raw_mode
         elif raw_mode:
@@ -1022,6 +1491,48 @@ def cmd_migrate(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 1
+
+    # Optional Wave 2 files: panel-widgets.conf, accessibility.conf, notification-settings.json
+    panel_cfg: dict[str, bool] | None = None
+    panel_path = base_dir / "panel-widgets.conf"
+    if panel_path.is_file():
+        parsed_panel: dict[str, bool] = {}
+        for line in panel_path.read_text(encoding="utf-8").splitlines():
+            parts = line.split("\t")
+            if len(parts) == 2 and parts[0] in PANEL_WIDGET_IDS and parts[1] in {"enabled", "disabled"}:
+                parsed_panel[parts[0]] = parts[1] == "enabled"
+        if parsed_panel:
+            panel_cfg = parsed_panel
+
+    acc_cfg: dict[str, str] | None = None
+    acc_path = base_dir / "accessibility.conf"
+    if acc_path.is_file():
+        parsed_acc: dict[str, str] = {}
+        for line in acc_path.read_text(encoding="utf-8").splitlines():
+            parts = line.split("\t")
+            if len(parts) == 2:
+                if parts[0] == "contrast" and parts[1] in VALID_CONTRAST_MODES:
+                    parsed_acc["contrast"] = parts[1]
+                elif parts[0] == "motion" and parts[1] in VALID_MOTION_MODES:
+                    parsed_acc["motion"] = parts[1]
+        if parsed_acc:
+            acc_cfg = parsed_acc
+
+    notif_cfg: dict[str, Any] | None = None
+    notif_path = base_dir / "notification-settings.json"
+    if notif_path.is_file():
+        try:
+            ndata = json.loads(notif_path.read_text(encoding="utf-8"))
+            if isinstance(ndata, dict):
+                parsed_notif: dict[str, Any] = {}
+                if isinstance(ndata.get("doNotDisturb"), bool):
+                    parsed_notif["do_not_disturb"] = ndata["doNotDisturb"]
+                if is_int(ndata.get("popupTimeoutMs")) and 1000 <= ndata["popupTimeoutMs"] <= 60000:
+                    parsed_notif["popup_timeout_ms"] = ndata["popupTimeoutMs"]
+                if parsed_notif:
+                    notif_cfg = parsed_notif
+        except (OSError, json.JSONDecodeError):
+            pass
 
     raw_vars = hotkeys_doc.get("vars", {})
     if not isinstance(raw_vars, dict):
@@ -1084,6 +1595,9 @@ def cmd_migrate(args: argparse.Namespace) -> int:
         tag_keys=tag_keys,
         buttons=buttons,
         rules=rules,
+        panel=panel_cfg,
+        accessibility=acc_cfg,
+        notifications=notif_cfg,
     )
 
     # Self-validate generated TOML before writing anything
@@ -1157,6 +1671,33 @@ def build_parser() -> argparse.ArgumentParser:
     p_mig.add_argument("--dry-run", action="store_true", help="Print generated oomaya.toml to stdout without writing.")
     p_mig.add_argument("--force", action="store_true", help="Overwrite existing output file.")
     p_mig.set_defaults(func=cmd_migrate)
+
+    p_app = sub.add_parser("apply", help="Validate oomaya.toml, atomically render derived configs + resolved-config.json, and reload.")
+    p_app.add_argument("config", nargs="?", help="Path to oomaya.toml (default: ~/.config/dwm-oomaya/oomaya.toml).")
+    p_app.add_argument("--target-dir", help="Target directory for projected config files (default: config parent dir).")
+    p_app.add_argument("--state-dir", help="State directory for resolved-config.json (default: ~/.local/state/dwm-oomaya).")
+    p_app.add_argument("--themes-dir", help="Directory containing drop-in themes/<name>.toml files.")
+    p_app.add_argument("--plugins-dir", help="Directory containing drop-in plugins/<name>/plugin.toml files.")
+    p_app.add_argument("--builtin-themes", help="Path to built-in themes.toml catalog.")
+    p_app.add_argument("--dry-run", action="store_true", help="Show unified diff without writing any files.")
+    p_app.add_argument("--no-reload", action="store_true", help="Write projected files without signaling dwm or running theme-apply.sh.")
+    p_app.add_argument("--strict", action="store_true", help="Fail apply if any validation warnings are present.")
+    p_app.add_argument("--json", action="store_true", help="Emit machine-readable JSON output.")
+    p_app.set_defaults(func=cmd_apply)
+
+    p_set = sub.add_parser("set", help="Atomically update a scalar setting in oomaya.toml (with validation and optional apply).")
+    p_set.add_argument("key", help="Dotted key (e.g., vars.terminal, appearance.theme, appearance.borderpx, shell.mode, panel.volume).")
+    p_set.add_argument("value", help="New value.")
+    p_set.add_argument("config", nargs="?", help="Path to oomaya.toml (default: ~/.config/dwm-oomaya/oomaya.toml).")
+    p_set.add_argument("--apply", action="store_true", help="Also run `oomaya-config apply` after updating oomaya.toml.")
+    p_set.add_argument("--no-reload", action="store_true", help="When used with --apply, skip live reload signals.")
+    p_set.add_argument("--target-dir", help="Target directory when used with --apply.")
+    p_set.add_argument("--state-dir", help="State directory when used with --apply.")
+    p_set.add_argument("--themes-dir", help="Directory containing drop-in themes/<name>.toml files.")
+    p_set.add_argument("--plugins-dir", help="Directory containing drop-in plugins/<name>/plugin.toml files.")
+    p_set.add_argument("--builtin-themes", help="Path to built-in themes.toml catalog.")
+    p_set.add_argument("--json", action="store_true", help="Emit machine-readable JSON output.")
+    p_set.set_defaults(func=cmd_set)
 
     return parser
 

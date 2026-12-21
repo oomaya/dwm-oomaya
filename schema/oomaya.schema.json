@@ -36,9 +36,52 @@
       "properties": {
         "mode": {
           "type": "string",
-          "enum": ["quickshell", "classic"],
+          "enum": ["quickshell", "suckless"],
           "default": "quickshell",
-          "description": "Desktop shell surface: 'quickshell' (managed Quickshell panel/hub) or 'classic' (lean ChadDWM C-status bar)."
+          "description": "Desktop shell surface: 'quickshell' (managed Quickshell panel/hub) or 'suckless' (native ChadDWM status2d C bar)."
+        }
+      }
+    },
+    "panel": {
+      "type": "object",
+      "description": "Quickshell panel widget visibility toggles (projects to panel-widgets.conf).",
+      "additionalProperties": false,
+      "properties": {
+        "workspaces": { "type": "boolean", "default": true },
+        "volume": { "type": "boolean", "default": true },
+        "bluetooth": { "type": "boolean", "default": true },
+        "network": { "type": "boolean", "default": true },
+        "power": { "type": "boolean", "default": true }
+      }
+    },
+    "accessibility": {
+      "type": "object",
+      "description": "Desktop accessibility preferences (projects to accessibility.conf).",
+      "additionalProperties": false,
+      "properties": {
+        "contrast": {
+          "type": "string",
+          "enum": ["standard", "high"],
+          "default": "standard"
+        },
+        "motion": {
+          "type": "string",
+          "enum": ["full", "reduced"],
+          "default": "full"
+        }
+      }
+    },
+    "notifications": {
+      "type": "object",
+      "description": "Notification daemon/Quickshell policy defaults (projects to notification-settings.json).",
+      "additionalProperties": false,
+      "properties": {
+        "do_not_disturb": { "type": "boolean", "default": false },
+        "popup_timeout_ms": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 60000,
+          "default": 6000
         }
       }
     },

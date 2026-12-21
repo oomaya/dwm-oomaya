@@ -1072,6 +1072,17 @@ set_terminal() {
 	end_transaction
 	rm -f -- "$backup"
 	release_lock
+	if [[ -f "$config_home/dwm-oomaya/oomaya.toml" && ! -L "$config_home/dwm-oomaya/oomaya.toml" ]]; then
+		local oomaya_cfg_cli=""
+		if [[ -x "${BASH_SOURCE[0]%/*}/oomaya-config" ]]; then
+			oomaya_cfg_cli=${BASH_SOURCE[0]%/*}/oomaya-config
+		elif command -v oomaya-config >/dev/null 2>&1; then
+			oomaya_cfg_cli=oomaya-config
+		fi
+		if [[ -n $oomaya_cfg_cli ]]; then
+			"$oomaya_cfg_cli" set vars.terminal "$command_name" "$config_home/dwm-oomaya/oomaya.toml" </dev/null >/dev/null 2>&1 || true
+		fi
+	fi
 	printf 'defaults-result\t1\t0\tset-role\tterminal\t%s\tok\n' \
 		"$(clean_field "$desktop_id")"
 }
