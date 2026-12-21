@@ -466,6 +466,9 @@ check-terminal:
 check-hotkeys:
 	scripts/validate-hotkeys config/hotkeys.toml
 
+check-oomaya-config:
+	tests/test-oomaya-config.sh
+
 check-herdr-install:
 	tests/test-install-herdr.sh
 
@@ -638,6 +641,7 @@ check-core: all
 	$(MAKE) check-format
 	$(MAKE) check-build-config
 	$(MAKE) check-hotkeys
+	$(MAKE) check-oomaya-config
 	$(MAKE) check-fedora-platform
 	$(MAKE) check-dev-sync-install
 	$(MAKE) check-default-apps
@@ -685,5 +689,5 @@ check:
 	check-display-profile check-display-setup check-fedora-packages check-packaging check-fedora-platform check-format check-install \
 	check-herdr-install check-install-manifest check-install-preservation check-lock \
 	check-session-guards check-session-migration check-screenshot check-release-helper check-shell check-webapp-launch check-diagnostics check-status check-system-health check-system-management check-settings \
-	check-lightdm-config check-terminal check-hotkeys check-xvfb-runtime check-deps deps install-deps install install-system install-user install-scripts \
+	check-lightdm-config check-terminal check-hotkeys check-oomaya-config check-xvfb-runtime check-deps deps install-deps install install-system install-user install-scripts \
 	install-cursors native release release-check uninstall

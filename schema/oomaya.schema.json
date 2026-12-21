@@ -1,0 +1,436 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://oomaya.github.io/dwm-oomaya/schema/oomaya.schema.json",
+  "title": "dwm-oomaya Single Source of Truth Configuration (oomaya.toml)",
+  "description": "Declarative Wave 1 configuration schema for dwm-oomaya. Defines variables, shell mode, appearance, custom themes, plugins, keybindings, tag keys, mouse buttons, and window rules. Drop-in themes (themes/<name>.toml) follow $defs.ThemeDefinition; drop-in plugins (plugins/<name>/plugin.toml) follow $defs.PluginManifest.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version"],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Configuration schema version. Must be 1."
+    },
+    "vars": {
+      "type": "object",
+      "description": "Named string shortcuts expanded via $name in keybinding/button exec and cmd fields.",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      },
+      "propertyNames": {
+        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+      },
+      "examples": [
+        {
+          "terminal": "ghostty",
+          "webapp": "webapp-launch"
+        }
+      ]
+    },
+    "shell": {
+      "type": "object",
+      "description": "Active desktop shell mode.",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["quickshell", "classic"],
+          "default": "quickshell",
+          "description": "Desktop shell surface: 'quickshell' (managed Quickshell panel/hub) or 'classic' (lean ChadDWM C-status bar)."
+        }
+      }
+    },
+    "appearance": {
+      "type": "object",
+      "description": "Active theme selection and window border width.",
+      "additionalProperties": false,
+      "properties": {
+        "theme": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]*$",
+          "default": "tokyonight",
+          "description": "Active theme identifier. Resolved against built-in themes, themes/<name>.toml drop-ins, and inline [themes.<name>]."
+        },
+        "borderpx": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16,
+          "default": 1,
+          "description": "Window border width in pixels (0 = none, 1-3 recommended)."
+        }
+      }
+    },
+    "themes": {
+      "type": "object",
+      "description": "Optional inline custom theme definitions keyed by theme identifier. Built-in themes do not need to be duplicated here; custom themes may also be placed in ~/.config/dwm-oomaya/themes/<name>.toml.",
+      "propertyNames": {
+        "pattern": "^[a-z0-9][a-z0-9_-]*$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/ThemeDefinition"
+      }
+    },
+    "plugins": {
+      "type": "array",
+      "description": "Optional inline declarative plugin manifests or enablement overrides. Drop-in plugins live in ~/.config/dwm-oomaya/plugins/<name>/plugin.toml.",
+      "items": {
+        "$ref": "#/$defs/PluginManifest"
+      }
+    },
+    "keys": {
+      "type": "array",
+      "description": "Keyboard shortcuts bound by dwm.",
+      "items": {
+        "$ref": "#/$defs/KeyBinding"
+      }
+    },
+    "tag_keys": {
+      "type": "array",
+      "description": "Workspace/tag shortcut bindings (0-based tag index 0..8).",
+      "items": {
+        "$ref": "#/$defs/TagKey"
+      }
+    },
+    "buttons": {
+      "type": "array",
+      "description": "Mouse button bindings across bar, status segments, client windows, and tabs.",
+      "items": {
+        "$ref": "#/$defs/ButtonBinding"
+      }
+    },
+    "rules": {
+      "type": "array",
+      "description": "Window matching and placement rules applied in order.",
+      "items": {
+        "$ref": "#/$defs/WindowRule"
+      }
+    }
+  },
+  "$defs": {
+    "HexColor": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "description": "6-digit RGB hex color string (e.g., '#7AA2F7')."
+    },
+    "ModifierSpec": {
+      "description": "Space-separated modifier string (e.g., 'SUPER SHIFT') or legacy array of modifier tokens.",
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^(|(SUPER|MODKEY|SHIFT|ShiftMask|CTRL|ControlMask|ALT|Mod1Mask|Mod2Mask|Mod3Mask|Mod4Mask|Mod5Mask)( +(SUPER|MODKEY|SHIFT|ShiftMask|CTRL|ControlMask|ALT|Mod1Mask|Mod2Mask|Mod3Mask|Mod4Mask|Mod5Mask))*)$"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "SUPER",
+              "MODKEY",
+              "SHIFT",
+              "ShiftMask",
+              "CTRL",
+              "ControlMask",
+              "ALT",
+              "Mod1Mask",
+              "Mod2Mask",
+              "Mod3Mask",
+              "Mod4Mask",
+              "Mod5Mask"
+            ]
+          }
+        }
+      ]
+    },
+    "DwmFunc": {
+      "type": "string",
+      "description": "Built-in dwm action function supported by dwm.c lookup_func().",
+      "enum": [
+        "spawn",
+        "killclient",
+        "quit",
+        "focusstack",
+        "movestack",
+        "incnmaster",
+        "setmfact",
+        "setcfact",
+        "zoom",
+        "view",
+        "toggleview",
+        "tag",
+        "toggletag",
+        "togglebar",
+        "togglefloating",
+        "fullscreen",
+        "togglefakefullscreen",
+        "setlayout",
+        "focusmon",
+        "tagmon",
+        "moveorplace",
+        "resizemouse",
+        "sigstatusbar",
+        "cyclelayout",
+        "togglefullscr",
+        "setborderpx",
+        "restart",
+        "hidewin",
+        "restorewin",
+        "tabmode",
+        "focuswin",
+        "togglegaps",
+        "defaultgaps",
+        "incrgaps",
+        "incrigaps",
+        "incrogaps",
+        "incrihgaps",
+        "incrivgaps",
+        "incrohgaps",
+        "incrovgaps",
+        "shiftview",
+        "dragmfact",
+        "dragcfact"
+      ]
+    },
+    "ClickTarget": {
+      "type": "string",
+      "description": "Mouse click region supported by dwm.c lookup_click().",
+      "enum": [
+        "ClkTagBar",
+        "ClkLtSymbol",
+        "ClkStatusText",
+        "ClkWinTitle",
+        "ClkClientWin",
+        "ClkRootWin",
+        "ClkTabBar",
+        "ClkTabPrev",
+        "ClkTabNext",
+        "ClkTabClose"
+      ]
+    },
+    "ThemeDefinition": {
+      "type": "object",
+      "description": "Color palette and desktop appearance tokens for a dwm-oomaya theme (inline [themes.<name>] or drop-in themes/<name>.toml).",
+      "additionalProperties": false,
+      "required": [
+        "normfgcolor",
+        "normbgcolor",
+        "normbordercolor",
+        "selfgcolor",
+        "selbgcolor",
+        "selbordercolor"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]*$",
+          "description": "Optional explicit theme identifier in drop-in themes/<name>.toml (defaults to filename stem)."
+        },
+        "normfgcolor": { "$ref": "#/$defs/HexColor" },
+        "normbgcolor": { "$ref": "#/$defs/HexColor" },
+        "normbordercolor": { "$ref": "#/$defs/HexColor" },
+        "selfgcolor": { "$ref": "#/$defs/HexColor" },
+        "selbgcolor": { "$ref": "#/$defs/HexColor" },
+        "selbordercolor": { "$ref": "#/$defs/HexColor" },
+        "term_bg": { "$ref": "#/$defs/HexColor" },
+        "term_fg": { "$ref": "#/$defs/HexColor" },
+        "term_cursor": { "$ref": "#/$defs/HexColor" },
+        "term_color0": { "$ref": "#/$defs/HexColor" },
+        "term_color1": { "$ref": "#/$defs/HexColor" },
+        "term_color2": { "$ref": "#/$defs/HexColor" },
+        "term_color3": { "$ref": "#/$defs/HexColor" },
+        "term_color4": { "$ref": "#/$defs/HexColor" },
+        "term_color5": { "$ref": "#/$defs/HexColor" },
+        "term_color6": { "$ref": "#/$defs/HexColor" },
+        "term_color7": { "$ref": "#/$defs/HexColor" },
+        "term_color8": { "$ref": "#/$defs/HexColor" },
+        "term_color9": { "$ref": "#/$defs/HexColor" },
+        "term_color10": { "$ref": "#/$defs/HexColor" },
+        "term_color11": { "$ref": "#/$defs/HexColor" },
+        "term_color12": { "$ref": "#/$defs/HexColor" },
+        "term_color13": { "$ref": "#/$defs/HexColor" },
+        "term_color14": { "$ref": "#/$defs/HexColor" },
+        "term_color15": { "$ref": "#/$defs/HexColor" },
+        "dark_mode": {
+          "type": "boolean",
+          "default": true,
+          "description": "True for dark theme, false for light theme."
+        },
+        "gtk_theme": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional installed GTK theme name."
+        }
+      }
+    },
+    "PluginManifest": {
+      "type": "object",
+      "description": "Declarative plugin manifest (inline [[plugins]] or drop-in plugins/<name>/plugin.toml). Plugins integrate via oomaya-ctl IPC, statusbar segments, Quickshell modules, commands, or lifecycle hooks — never C shared libraries loaded into dwm.",
+      "additionalProperties": false,
+      "required": ["name", "kind"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]*$",
+          "description": "Unique plugin identifier (matches directory name for drop-in plugins/<name>/plugin.toml)."
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([+-][A-Za-z0-9.-]+)?$",
+          "default": "0.1.0",
+          "description": "Semantic version string."
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether the plugin is active."
+        },
+        "description": {
+          "type": "string",
+          "description": "Human- and agent-readable summary of what the plugin provides."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["ipc", "statusbar", "quickshell", "hook", "command"],
+          "description": "Plugin integration boundary."
+        },
+        "entrypoint": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Relative script, QML file, or command entrypoint (must not contain '..' path traversal)."
+        },
+        "hooks": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["on_apply", "on_theme_change", "on_session_start", "on_session_stop"]
+          },
+          "uniqueItems": true,
+          "description": "Lifecycle hooks subscribed by this plugin."
+        },
+        "settings": {
+          "type": "object",
+          "description": "Plugin-specific declarative settings."
+        }
+      }
+    },
+    "KeyBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "func"],
+      "properties": {
+        "mod": { "$ref": "#/$defs/ModifierSpec" },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "description": "X11 keysym name (e.g., 'Return', 'a', 'XF86AudioMute')."
+        },
+        "desc": {
+          "type": "string",
+          "description": "Human-readable description shown in keybindings palette and generated docs."
+        },
+        "func": { "$ref": "#/$defs/DwmFunc" },
+        "exec": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Argv array for func='spawn'."
+        },
+        "cmd": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Shell command string for func='spawn'."
+        },
+        "layout_idx": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 13,
+          "description": "Layout index for func='setlayout'."
+        },
+        "i": { "type": "integer", "description": "Signed integer argument." },
+        "ui": { "type": "integer", "description": "Unsigned/bitmask integer argument (e.g., -1 for all tags)." },
+        "f": { "type": "number", "description": "Floating-point argument (e.g., mfact/cfact delta)." }
+      }
+    },
+    "TagKey": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "tag"],
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "description": "X11 keysym name (e.g., '1'..'9')."
+        },
+        "tag": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8,
+          "description": "0-based tag index (0 = tag 1, 8 = tag 9)."
+        }
+      }
+    },
+    "ButtonBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["click", "button", "func"],
+      "properties": {
+        "click": { "$ref": "#/$defs/ClickTarget" },
+        "mod": { "$ref": "#/$defs/ModifierSpec" },
+        "button": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9,
+          "description": "X11 mouse button number (1=left, 2=middle, 3=right, 4/5=scroll)."
+        },
+        "func": { "$ref": "#/$defs/DwmFunc" },
+        "signal": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Statusbar segment signal number (for ClkStatusText)."
+        },
+        "signum": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Alias for signal."
+        },
+        "exec": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "cmd": { "type": "string", "minLength": 1 },
+        "layout_idx": { "type": "integer", "minimum": 0, "maximum": 13 },
+        "i": { "type": "integer" },
+        "ui": { "type": "integer" },
+        "f": { "type": "number" }
+      }
+    },
+    "WindowRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "anyOf": [
+        { "required": ["class"] },
+        { "required": ["instance"] },
+        { "required": ["title"] }
+      ],
+      "properties": {
+        "class": { "type": "string", "minLength": 1, "description": "WM_CLASS second value." },
+        "instance": { "type": "string", "minLength": 1, "description": "WM_CLASS first value." },
+        "title": { "type": "string", "minLength": 1, "description": "WM_NAME window title substring." },
+        "tags": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9,
+          "description": "Target tag number 1..9 (0 or omit = follow current tag)."
+        },
+        "isfloating": { "type": "integer", "enum": [0, 1] },
+        "alwaysontop": { "type": "integer", "enum": [0, 1] },
+        "isterminal": { "type": "integer", "enum": [0, 1] },
+        "noswallow": { "type": "integer", "enum": [0, 1] },
+        "monitor": { "type": "integer", "minimum": -1 },
+        "unmanaged": { "type": "integer", "enum": [0, 1] }
+      }
+    }
+  }
+}

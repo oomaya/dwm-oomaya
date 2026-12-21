@@ -1,0 +1,1171 @@
+#!/usr/bin/env python3
+"""oomaya-config: Schema validation, lossless migration, and config resolution for dwm-oomaya.
+
+Zero-dependency Python 3.11+ CLI using stdlib tomllib.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import tempfile
+import tomllib
+from pathlib import Path
+from typing import Any
+
+SCHEMA_VERSION = 1
+
+VALID_SHELL_MODES = frozenset({"quickshell", "classic"})
+
+MOD_CANONICAL = {
+    "SUPER": "SUPER",
+    "MODKEY": "SUPER",
+    "SHIFT": "SHIFT",
+    "ShiftMask": "SHIFT",
+    "CTRL": "CTRL",
+    "ControlMask": "CTRL",
+    "ALT": "ALT",
+    "Mod1Mask": "ALT",
+    "Mod2Mask": "Mod2Mask",
+    "Mod3Mask": "Mod3Mask",
+    "Mod4Mask": "Mod4Mask",
+    "Mod5Mask": "Mod5Mask",
+}
+
+VALID_FUNCS = frozenset({
+    "spawn",
+    "killclient",
+    "quit",
+    "focusstack",
+    "movestack",
+    "incnmaster",
+    "setmfact",
+    "setcfact",
+    "zoom",
+    "view",
+    "toggleview",
+    "tag",
+    "toggletag",
+    "togglebar",
+    "togglefloating",
+    "fullscreen",
+    "togglefakefullscreen",
+    "setlayout",
+    "focusmon",
+    "tagmon",
+    "moveorplace",
+    "resizemouse",
+    "sigstatusbar",
+    "cyclelayout",
+    "togglefullscr",
+    "setborderpx",
+    "restart",
+    "hidewin",
+    "restorewin",
+    "tabmode",
+    "focuswin",
+    "togglegaps",
+    "defaultgaps",
+    "incrgaps",
+    "incrigaps",
+    "incrogaps",
+    "incrihgaps",
+    "incrivgaps",
+    "incrohgaps",
+    "incrovgaps",
+    "shiftview",
+    "dragmfact",
+    "dragcfact",
+})
+
+VALID_CLICKS = frozenset({
+    "ClkTagBar",
+    "ClkLtSymbol",
+    "ClkStatusText",
+    "ClkWinTitle",
+    "ClkClientWin",
+    "ClkRootWin",
+    "ClkTabBar",
+    "ClkTabPrev",
+    "ClkTabNext",
+    "ClkTabClose",
+})
+
+REQUIRED_THEME_COLORS = (
+    "normfgcolor",
+    "normbgcolor",
+    "normbordercolor",
+    "selfgcolor",
+    "selbgcolor",
+    "selbordercolor",
+)
+
+OPTIONAL_THEME_COLORS = (
+    "term_bg",
+    "term_fg",
+    "term_cursor",
+    *(f"term_color{i}" for i in range(16)),
+)
+
+ALLOWED_THEME_KEYS = frozenset(
+    (*REQUIRED_THEME_COLORS, *OPTIONAL_THEME_COLORS, "dark_mode", "gtk_theme", "name")
+)
+
+VALID_PLUGIN_KINDS = frozenset({"ipc", "statusbar", "quickshell", "hook", "command"})
+VALID_PLUGIN_HOOKS = frozenset({
+    "on_apply",
+    "on_theme_change",
+    "on_session_start",
+    "on_session_stop",
+})
+
+ALLOWED_ROOT_KEYS = frozenset({
+    "schema_version",
+    "vars",
+    "shell",
+    "appearance",
+    "themes",
+    "plugins",
+    "keys",
+    "tag_keys",
+    "buttons",
+    "rules",
+})
+
+ALLOWED_KEY_FIELDS = frozenset({
+    "mod", "key", "desc", "func", "exec", "cmd", "layout_idx", "i", "ui", "f"
+})
+ALLOWED_BUTTON_FIELDS = frozenset({
+    "click", "mod", "button", "func", "signal", "signum", "exec", "cmd", "layout_idx", "i", "ui", "f"
+})
+ALLOWED_RULE_FIELDS = frozenset({
+    "class", "instance", "title", "tags", "isfloating", "alwaysontop",
+    "isterminal", "noswallow", "monitor", "unmanaged"
+})
+
+HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+IDENT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+VAR_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+SEMVER_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+([+-][A-Za-z0-9.-]+)?$")
+
+
+def is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def default_config_dir() -> Path:
+    xdg = os.environ.get("XDG_CONFIG_HOME", "")
+    if xdg.startswith("/"):
+        return Path(xdg) / "dwm-oomaya"
+    return Path.home() / ".config" / "dwm-oomaya"
+
+
+def repo_root_from_script() -> Path:
+    return Path(__file__).resolve().parent.parent
+
+
+def find_schema_path() -> Path | None:
+    candidates = [
+        repo_root_from_script() / "schema" / "oomaya.schema.json",
+        Path("/usr/share/dwm-oomaya/schema/oomaya.schema.json"),
+        Path("/usr/local/share/dwm-oomaya/schema/oomaya.schema.json"),
+    ]
+    xdg_data = os.environ.get("XDG_DATA_HOME", "")
+    if xdg_data.startswith("/"):
+        candidates.insert(1, Path(xdg_data) / "dwm-oomaya" / "schema" / "oomaya.schema.json")
+    else:
+        candidates.insert(1, Path.home() / ".local" / "share" / "dwm-oomaya" / "schema" / "oomaya.schema.json")
+    for p in candidates:
+        if p.is_file():
+            return p
+    return None
+
+
+def find_builtin_themes_path(explicit: str | None = None) -> Path | None:
+    if explicit:
+        return Path(explicit)
+    candidates = [
+        repo_root_from_script() / "config" / "themes.toml",
+        Path("/usr/share/dwm-oomaya/config/themes.toml"),
+        Path("/usr/local/share/dwm-oomaya/config/themes.toml"),
+    ]
+    xdg_data = os.environ.get("XDG_DATA_HOME", "")
+    if xdg_data.startswith("/"):
+        candidates.insert(1, Path(xdg_data) / "dwm-oomaya" / "config" / "themes.toml")
+    else:
+        candidates.insert(1, Path.home() / ".local" / "share" / "dwm-oomaya" / "config" / "themes.toml")
+    for p in candidates:
+        if p.is_file():
+            return p
+    return None
+
+
+def load_toml_file(path: Path) -> tuple[dict[str, Any] | None, str | None]:
+    try:
+        with path.open("rb") as fh:
+            data = tomllib.load(fh)
+    except FileNotFoundError:
+        return None, f"File not found: {path}"
+    except OSError as exc:
+        return None, f"Cannot read {path}: {exc}"
+    except tomllib.TOMLDecodeError as exc:
+        return None, f"TOML syntax error: {exc}"
+    if not isinstance(data, dict):
+        return None, "Top-level TOML document must be a table"
+    return data, None
+
+
+def load_builtin_themes(path: Path | None) -> tuple[dict[str, dict[str, Any]], str | None]:
+    if path is None or not path.is_file():
+        return {}, None
+    data, err = load_toml_file(path)
+    if err or data is None:
+        return {}, err
+    raw = data.get("theme", {})
+    if not isinstance(raw, dict):
+        return {}, f"Invalid [theme.*] table in builtin themes file: {path}"
+    themes: dict[str, dict[str, Any]] = {}
+    for name, body in raw.items():
+        if isinstance(body, dict):
+            themes[name] = body
+    return themes, None
+
+
+class ValidationResult:
+    def __init__(self) -> None:
+        self.errors: list[dict[str, str]] = []
+        self.warnings: list[dict[str, str]] = []
+
+    def error(self, path: str, field: str, message: str) -> None:
+        self.errors.append({"path": path, "field": field, "message": message})
+
+    def warn(self, path: str, field: str, message: str) -> None:
+        self.warnings.append({"path": path, "field": field, "message": message})
+
+    @property
+    def ok(self) -> bool:
+        return len(self.errors) == 0
+
+
+def parse_mod_tokens(
+    val: Any, source: str, field: str, res: ValidationResult
+) -> frozenset[str]:
+    if val is None:
+        return frozenset()
+    if isinstance(val, str):
+        tokens = [t for t in val.split() if t]
+    elif isinstance(val, list) and all(isinstance(x, str) for x in val):
+        tokens = val
+    else:
+        res.error(source, field, "mod must be a space-separated string or array of modifier strings")
+        return frozenset()
+    canon: set[str] = set()
+    for tok in tokens:
+        mapped = MOD_CANONICAL.get(tok)
+        if mapped is None:
+            res.error(source, field, f"Unknown modifier token '{tok}'")
+        else:
+            canon.add(mapped)
+    return frozenset(canon)
+
+
+def validate_theme_dict(
+    theme_name: str,
+    body: Any,
+    source: str,
+    prefix: str,
+    res: ValidationResult,
+    allow_name_field: bool = False,
+) -> None:
+    if not IDENT_RE.match(theme_name):
+        res.error(source, prefix, f"Theme identifier '{theme_name}' must match ^[a-z0-9][a-z0-9_-]*$")
+    if not isinstance(body, dict):
+        res.error(source, prefix, "Theme definition must be a table")
+        return
+
+    allowed = ALLOWED_THEME_KEYS if allow_name_field else (ALLOWED_THEME_KEYS - {"name"})
+    for key in body:
+        if key not in allowed:
+            res.error(source, f"{prefix}.{key}", f"Unknown theme property '{key}'")
+
+    for req in REQUIRED_THEME_COLORS:
+        if req not in body:
+            res.error(source, f"{prefix}.{req}", f"Missing required theme color '{req}'")
+
+    for color_key in (*REQUIRED_THEME_COLORS, *OPTIONAL_THEME_COLORS):
+        if color_key in body:
+            val = body[color_key]
+            if not isinstance(val, str) or not HEX_COLOR_RE.match(val):
+                res.error(source, f"{prefix}.{color_key}", f"Expected #RRGGBB hex color, got {val!r}")
+
+    if "dark_mode" in body and not isinstance(body["dark_mode"], bool):
+        res.error(source, f"{prefix}.dark_mode", "dark_mode must be a boolean")
+
+    if "gtk_theme" in body:
+        val = body["gtk_theme"]
+        if not isinstance(val, str) or not val:
+            res.error(source, f"{prefix}.gtk_theme", "gtk_theme must be a non-empty string")
+
+    if allow_name_field and "name" in body:
+        val = body["name"]
+        if not isinstance(val, str) or not IDENT_RE.match(val):
+            res.error(source, f"{prefix}.name", "name must match ^[a-z0-9][a-z0-9_-]*$")
+
+
+def validate_plugin_dict(
+    body: Any,
+    source: str,
+    prefix: str,
+    res: ValidationResult,
+    expected_name: str | None = None,
+) -> str | None:
+    if not isinstance(body, dict):
+        res.error(source, prefix, "Plugin manifest must be a table")
+        return None
+
+    allowed = {"name", "version", "enabled", "description", "kind", "entrypoint", "hooks", "settings"}
+    for key in body:
+        if key not in allowed:
+            res.error(source, f"{prefix}.{key}", f"Unknown plugin property '{key}'")
+
+    name = body.get("name")
+    if not isinstance(name, str) or not IDENT_RE.match(name):
+        res.error(source, f"{prefix}.name", "Plugin name is required and must match ^[a-z0-9][a-z0-9_-]*$")
+        name = None
+    elif expected_name is not None and name != expected_name:
+        res.error(
+            source,
+            f"{prefix}.name",
+            f"Plugin name '{name}' does not match directory name '{expected_name}'",
+        )
+
+    kind = body.get("kind")
+    if not isinstance(kind, str) or kind not in VALID_PLUGIN_KINDS:
+        res.error(
+            source,
+            f"{prefix}.kind",
+            f"Plugin kind must be one of {sorted(VALID_PLUGIN_KINDS)}",
+        )
+
+    if "version" in body:
+        ver = body["version"]
+        if not isinstance(ver, str) or not SEMVER_RE.match(ver):
+            res.error(source, f"{prefix}.version", f"Invalid semver string: {ver!r}")
+
+    if "enabled" in body and not isinstance(body["enabled"], bool):
+        res.error(source, f"{prefix}.enabled", "enabled must be a boolean")
+
+    if "description" in body and not isinstance(body["description"], str):
+        res.error(source, f"{prefix}.description", "description must be a string")
+
+    if "entrypoint" in body:
+        ep = body["entrypoint"]
+        if not isinstance(ep, str) or not ep:
+            res.error(source, f"{prefix}.entrypoint", "entrypoint must be a non-empty string")
+        else:
+            ep_path = Path(ep)
+            if ep_path.is_absolute() or ".." in ep_path.parts:
+                res.error(
+                    source,
+                    f"{prefix}.entrypoint",
+                    "entrypoint must be a relative path without '..' traversal",
+                )
+
+    if "hooks" in body:
+        hooks = body["hooks"]
+        if not isinstance(hooks, list) or not all(isinstance(h, str) for h in hooks):
+            res.error(source, f"{prefix}.hooks", "hooks must be an array of hook names")
+        else:
+            seen_hooks: set[str] = set()
+            for h in hooks:
+                if h not in VALID_PLUGIN_HOOKS:
+                    res.error(source, f"{prefix}.hooks", f"Unknown hook '{h}'")
+                elif h in seen_hooks:
+                    res.error(source, f"{prefix}.hooks", f"Duplicate hook '{h}'")
+                seen_hooks.add(h)
+
+    if "settings" in body and not isinstance(body["settings"], dict):
+        res.error(source, f"{prefix}.settings", "settings must be a table")
+
+    return name
+
+
+def validate_action_fields(
+    entry: dict[str, Any], source: str, prefix: str, res: ValidationResult
+) -> None:
+    func = entry.get("func")
+    if not isinstance(func, str) or func not in VALID_FUNCS:
+        res.error(source, f"{prefix}.func", f"Unknown dwm func {func!r}")
+        return
+
+    if "exec" in entry:
+        ex = entry["exec"]
+        if not isinstance(ex, list) or not ex or not all(isinstance(x, str) and x for x in ex):
+            res.error(source, f"{prefix}.exec", "exec must be a non-empty array of non-empty strings")
+
+    if "cmd" in entry:
+        cmd = entry["cmd"]
+        if not isinstance(cmd, str) or not cmd:
+            res.error(source, f"{prefix}.cmd", "cmd must be a non-empty string")
+
+    if func == "spawn" and "exec" not in entry and "cmd" not in entry:
+        res.error(source, prefix, "func='spawn' requires either 'exec' or 'cmd'")
+
+    if "layout_idx" in entry:
+        li = entry["layout_idx"]
+        if not is_int(li) or li < 0 or li > 13:
+            res.error(source, f"{prefix}.layout_idx", "layout_idx must be an integer between 0 and 13")
+
+    if "i" in entry and not is_int(entry["i"]):
+        res.error(source, f"{prefix}.i", "i must be an integer")
+
+    if "ui" in entry and not is_int(entry["ui"]):
+        res.error(source, f"{prefix}.ui", "ui must be an integer")
+
+    if "f" in entry and not is_number(entry["f"]):
+        res.error(source, f"{prefix}.f", "f must be a number")
+
+
+def validate_and_resolve(
+    config_path: Path,
+    themes_dir: Path | None,
+    plugins_dir: Path | None,
+    builtin_themes_path: Path | None,
+    strict: bool = False,
+) -> tuple[ValidationResult, dict[str, Any] | None]:
+    res = ValidationResult()
+    src = str(config_path)
+
+    doc, err = load_toml_file(config_path)
+    if err or doc is None:
+        res.error(src, "$", err or "Failed to load TOML")
+        return res, None
+
+    # 1. Root keys & schema_version
+    for key in doc:
+        if key not in ALLOWED_ROOT_KEYS:
+            res.error(src, key, f"Unknown top-level key '{key}'")
+
+    if "schema_version" not in doc:
+        res.error(src, "schema_version", "Missing required field 'schema_version'")
+    elif not is_int(doc["schema_version"]) or doc["schema_version"] != SCHEMA_VERSION:
+        res.error(src, "schema_version", f"schema_version must be integer {SCHEMA_VERSION}")
+
+    # 2. [vars]
+    vars_map: dict[str, str] = {}
+    if "vars" in doc:
+        raw_vars = doc["vars"]
+        if not isinstance(raw_vars, dict):
+            res.error(src, "vars", "[vars] must be a table")
+        else:
+            for k, v in raw_vars.items():
+                if k in {"keys", "tag_keys", "buttons", "rules"} and isinstance(v, list):
+                    res.error(
+                        src,
+                        f"vars.{k}",
+                        f"TOML 1.0 scoping error: '{k} = [...]' appeared after [vars]; "
+                        f"place top-level arrays before [section] headers or use '[[{k}]]'",
+                    )
+                    continue
+                if not VAR_NAME_RE.match(k):
+                    res.error(src, f"vars.{k}", f"Invalid variable name '{k}'")
+                if not isinstance(v, str) or not v:
+                    res.error(src, f"vars.{k}", "Variable value must be a non-empty string")
+                else:
+                    vars_map[k] = v
+
+    # 3. [shell]
+    shell_mode = "quickshell"
+    if "shell" in doc:
+        raw_shell = doc["shell"]
+        if not isinstance(raw_shell, dict):
+            res.error(src, "shell", "[shell] must be a table")
+        else:
+            for k in raw_shell:
+                if k != "mode":
+                    hint = (
+                        f" (TOML 1.0 scoping: place '{k} = [...]' before [shell] or use '[[{k}]]')"
+                        if k in {"keys", "tag_keys", "buttons", "rules"}
+                        else ""
+                    )
+                    res.error(src, f"shell.{k}", f"Unknown shell property '{k}'{hint}")
+            if "mode" in raw_shell:
+                m = raw_shell["mode"]
+                if not isinstance(m, str) or m not in VALID_SHELL_MODES:
+                    res.error(src, "shell.mode", f"shell.mode must be one of {sorted(VALID_SHELL_MODES)}")
+                else:
+                    shell_mode = m
+
+    # 4. [appearance]
+    active_theme = "tokyonight"
+    borderpx = 1
+    if "appearance" in doc:
+        raw_app = doc["appearance"]
+        if not isinstance(raw_app, dict):
+            res.error(src, "appearance", "[appearance] must be a table")
+        else:
+            for k in raw_app:
+                if k not in {"theme", "borderpx"}:
+                    hint = (
+                        f" (TOML 1.0 scoping: place '{k} = [...]' before [appearance] or use '[[{k}]]')"
+                        if k in {"keys", "tag_keys", "buttons", "rules"}
+                        else ""
+                    )
+                    res.error(src, f"appearance.{k}", f"Unknown appearance property '{k}'{hint}")
+            if "theme" in raw_app:
+                t = raw_app["theme"]
+                if not isinstance(t, str) or not IDENT_RE.match(t):
+                    res.error(src, "appearance.theme", "appearance.theme must match ^[a-z0-9][a-z0-9_-]*$")
+                else:
+                    active_theme = t
+            if "borderpx" in raw_app:
+                b = raw_app["borderpx"]
+                if not is_int(b) or b < 0 or b > 16:
+                    res.error(src, "appearance.borderpx", "appearance.borderpx must be an integer between 0 and 16")
+                else:
+                    borderpx = b
+
+    # 5. Builtin + drop-in + inline themes
+    builtin_themes, bt_err = load_builtin_themes(builtin_themes_path)
+    if bt_err:
+        res.warn(str(builtin_themes_path), "builtin_themes", bt_err)
+
+    resolved_themes: dict[str, dict[str, Any]] = {k: dict(v) for k, v in builtin_themes.items()}
+
+    if themes_dir is not None and themes_dir.is_dir():
+        for tfile in sorted(themes_dir.glob("*.toml")):
+            tdoc, terr = load_toml_file(tfile)
+            if terr or tdoc is None:
+                res.error(str(tfile), "$", terr or "Failed to load drop-in theme")
+                continue
+            tname = tdoc.get("name", tfile.stem) if isinstance(tdoc.get("name"), str) else tfile.stem
+            validate_theme_dict(tname, tdoc, str(tfile), f"themes.{tname}", res, allow_name_field=True)
+            if isinstance(tname, str) and IDENT_RE.match(tname):
+                cleaned = {k: v for k, v in tdoc.items() if k != "name"}
+                resolved_themes[tname] = cleaned
+
+    if "themes" in doc:
+        raw_themes = doc["themes"]
+        if not isinstance(raw_themes, dict):
+            res.error(src, "themes", "[themes] must be a table of theme definitions")
+        else:
+            for tname, tbody in raw_themes.items():
+                validate_theme_dict(tname, tbody, src, f"themes.{tname}", res, allow_name_field=False)
+                if isinstance(tbody, dict) and IDENT_RE.match(tname):
+                    resolved_themes[tname] = dict(tbody)
+
+    if resolved_themes and active_theme not in resolved_themes:
+        res.error(
+            src,
+            "appearance.theme",
+            f"Active theme '{active_theme}' not found in builtin, drop-in, or inline themes",
+        )
+
+    # 6. Drop-in + inline plugins
+    resolved_plugins: dict[str, dict[str, Any]] = {}
+    if plugins_dir is not None and plugins_dir.is_dir():
+        for pdir in sorted(p for p in plugins_dir.iterdir() if p.is_dir()):
+            manifest_path = pdir / "plugin.toml"
+            if not manifest_path.is_file():
+                continue
+            pdoc, perr = load_toml_file(manifest_path)
+            if perr or pdoc is None:
+                res.error(str(manifest_path), "$", perr or "Failed to load plugin manifest")
+                continue
+            pname = validate_plugin_dict(
+                pdoc, str(manifest_path), f"plugins.{pdir.name}", res, expected_name=pdir.name
+            )
+            if pname:
+                entry = dict(pdoc)
+                entry.setdefault("enabled", True)
+                entry.setdefault("version", "0.1.0")
+                entry["_source"] = str(manifest_path)
+                resolved_plugins[pname] = entry
+
+    if "plugins" in doc:
+        raw_plugins = doc["plugins"]
+        if not isinstance(raw_plugins, list):
+            res.error(src, "plugins", "plugins must be an array of tables")
+        else:
+            seen_inline: set[str] = set()
+            for idx, pitem in enumerate(raw_plugins):
+                pname = validate_plugin_dict(pitem, src, f"plugins[{idx}]", res)
+                if pname:
+                    if pname in seen_inline:
+                        res.error(src, f"plugins[{idx}].name", f"Duplicate inline plugin '{pname}'")
+                    seen_inline.add(pname)
+                    entry = dict(pitem)
+                    entry.setdefault("enabled", True)
+                    entry.setdefault("version", "0.1.0")
+                    entry["_source"] = src
+                    resolved_plugins[pname] = entry
+
+    # 7. [[keys]]
+    keys_out: list[dict[str, Any]] = []
+    seen_combos: dict[tuple[frozenset[str], str], int] = {}
+    if "keys" in doc:
+        raw_keys = doc["keys"]
+        if not isinstance(raw_keys, list):
+            res.error(src, "keys", "keys must be an array of tables")
+        else:
+            for idx, item in enumerate(raw_keys):
+                prefix = f"keys[{idx}]"
+                if not isinstance(item, dict):
+                    res.error(src, prefix, "Each keybinding must be a table")
+                    continue
+                for k in item:
+                    if k not in ALLOWED_KEY_FIELDS:
+                        res.error(src, f"{prefix}.{k}", f"Unknown keybinding field '{k}'")
+                mods = parse_mod_tokens(item.get("mod", ""), src, f"{prefix}.mod", res)
+                key_name = item.get("key")
+                if not isinstance(key_name, str) or not key_name:
+                    res.error(src, f"{prefix}.key", "key must be a non-empty string")
+                else:
+                    combo = (mods, key_name)
+                    if combo in seen_combos:
+                        msg = (
+                            f"Duplicate keybinding mod={' '.join(sorted(mods))!r} key={key_name!r} "
+                            f"(first defined at keys[{seen_combos[combo]}])"
+                        )
+                        if strict:
+                            res.error(src, prefix, msg)
+                        else:
+                            res.warn(src, prefix, msg)
+                    else:
+                        seen_combos[combo] = idx
+                if "desc" in item and not isinstance(item["desc"], str):
+                    res.error(src, f"{prefix}.desc", "desc must be a string")
+                validate_action_fields(item, src, prefix, res)
+                keys_out.append(dict(item))
+
+    # 8. [[tag_keys]]
+    tag_keys_out: list[dict[str, Any]] = []
+    seen_tag_keys: set[str] = set()
+    seen_tags: set[int] = set()
+    if "tag_keys" in doc:
+        raw_tkeys = doc["tag_keys"]
+        if not isinstance(raw_tkeys, list):
+            res.error(src, "tag_keys", "tag_keys must be an array of tables")
+        else:
+            for idx, item in enumerate(raw_tkeys):
+                prefix = f"tag_keys[{idx}]"
+                if not isinstance(item, dict):
+                    res.error(src, prefix, "Each tag_key must be a table")
+                    continue
+                for k in item:
+                    if k not in {"key", "tag"}:
+                        res.error(src, f"{prefix}.{k}", f"Unknown tag_key field '{k}'")
+                kname = item.get("key")
+                tidx = item.get("tag")
+                if not isinstance(kname, str) or not kname:
+                    res.error(src, f"{prefix}.key", "key must be a non-empty string")
+                elif kname in seen_tag_keys:
+                    res.error(src, f"{prefix}.key", f"Duplicate tag_key key '{kname}'")
+                else:
+                    seen_tag_keys.add(kname)
+                if not is_int(tidx) or tidx < 0 or tidx > 8:
+                    res.error(src, f"{prefix}.tag", "tag must be an integer between 0 and 8")
+                elif tidx in seen_tags:
+                    res.error(src, f"{prefix}.tag", f"Duplicate tag index {tidx}")
+                else:
+                    seen_tags.add(tidx)
+                tag_keys_out.append(dict(item))
+
+    # 9. [[buttons]]
+    buttons_out: list[dict[str, Any]] = []
+    if "buttons" in doc:
+        raw_btns = doc["buttons"]
+        if not isinstance(raw_btns, list):
+            res.error(src, "buttons", "buttons must be an array of tables")
+        else:
+            for idx, item in enumerate(raw_btns):
+                prefix = f"buttons[{idx}]"
+                if not isinstance(item, dict):
+                    res.error(src, prefix, "Each button binding must be a table")
+                    continue
+                for k in item:
+                    if k not in ALLOWED_BUTTON_FIELDS:
+                        res.error(src, f"{prefix}.{k}", f"Unknown button field '{k}'")
+                click = item.get("click")
+                if not isinstance(click, str) or click not in VALID_CLICKS:
+                    res.error(src, f"{prefix}.click", f"Unknown click target {click!r}")
+                parse_mod_tokens(item.get("mod", ""), src, f"{prefix}.mod", res)
+                btn = item.get("button")
+                if not is_int(btn) or btn < 1 or btn > 9:
+                    res.error(src, f"{prefix}.button", "button must be an integer between 1 and 9")
+                for sig_field in ("signal", "signum"):
+                    if sig_field in item:
+                        sv = item[sig_field]
+                        if not is_int(sv) or sv < 0:
+                            res.error(src, f"{prefix}.{sig_field}", f"{sig_field} must be a non-negative integer")
+                validate_action_fields(item, src, prefix, res)
+                buttons_out.append(dict(item))
+
+    # 10. [[rules]]
+    rules_out: list[dict[str, Any]] = []
+    if "rules" in doc:
+        raw_rules = doc["rules"]
+        if not isinstance(raw_rules, list):
+            res.error(src, "rules", "rules must be an array of tables")
+        else:
+            for idx, item in enumerate(raw_rules):
+                prefix = f"rules[{idx}]"
+                if not isinstance(item, dict):
+                    res.error(src, prefix, "Each window rule must be a table")
+                    continue
+                for k in item:
+                    if k not in ALLOWED_RULE_FIELDS:
+                        res.error(src, f"{prefix}.{k}", f"Unknown window rule field '{k}'")
+                has_matcher = False
+                for mfield in ("class", "instance", "title"):
+                    if mfield in item:
+                        mv = item[mfield]
+                        if not isinstance(mv, str) or not mv:
+                            res.error(src, f"{prefix}.{mfield}", f"{mfield} must be a non-empty string")
+                        else:
+                            has_matcher = True
+                if not has_matcher:
+                    res.error(src, prefix, "Window rule must specify at least one of class, instance, or title")
+                if "tags" in item:
+                    tv = item["tags"]
+                    if not is_int(tv) or tv < 0 or tv > 9:
+                        res.error(src, f"{prefix}.tags", "tags must be an integer between 0 and 9")
+                for bfield in ("isfloating", "alwaysontop", "isterminal", "noswallow", "unmanaged"):
+                    if bfield in item:
+                        bv = item[bfield]
+                        if not is_int(bv) or bv not in (0, 1):
+                            res.error(src, f"{prefix}.{bfield}", f"{bfield} must be 0 or 1")
+                if "monitor" in item:
+                    mv = item["monitor"]
+                    if not is_int(mv) or mv < -1:
+                        res.error(src, f"{prefix}.monitor", "monitor must be an integer >= -1")
+                rules_out.append(dict(item))
+
+    if not res.ok:
+        return res, None
+
+    resolved = {
+        "schema_version": SCHEMA_VERSION,
+        "vars": vars_map,
+        "shell": {"mode": shell_mode},
+        "appearance": {
+            "theme": active_theme,
+            "borderpx": borderpx,
+            "palette": resolved_themes.get(active_theme, {}),
+        },
+        "themes": resolved_themes,
+        "plugins": list(resolved_plugins.values()),
+        "keys": keys_out,
+        "tag_keys": tag_keys_out,
+        "buttons": buttons_out,
+        "rules": rules_out,
+    }
+    return res, resolved
+
+
+def toml_quote(s: str) -> str:
+    escaped = (
+        s.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\b", "\\b")
+        .replace("\f", "\\f")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+        .replace("\t", "\\t")
+    )
+    return f'"{escaped}"'
+
+
+def toml_value(v: Any) -> str:
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        return str(v)
+    if isinstance(v, float):
+        return repr(v)
+    if isinstance(v, str):
+        return toml_quote(v)
+    if isinstance(v, list):
+        return "[" + ", ".join(toml_value(x) for x in v) + "]"
+    if isinstance(v, dict):
+        inner = ", ".join(f"{k} = {toml_value(val)}" for k, val in v.items())
+        return "{ " + inner + " }"
+    raise TypeError(f"Unsupported TOML value type: {type(v)!r}")
+
+
+def format_inline_table(entry: dict[str, Any], key_order: tuple[str, ...]) -> str:
+    ordered_keys = [k for k in key_order if k in entry]
+    ordered_keys.extend(k for k in entry if k not in ordered_keys)
+    parts = [f"{k} = {toml_value(entry[k])}" for k in ordered_keys]
+    return "{ " + ", ".join(parts) + " }"
+
+
+def render_oomaya_toml(
+    *,
+    vars_map: dict[str, str],
+    shell_mode: str,
+    active_theme: str,
+    borderpx: int,
+    custom_themes: dict[str, dict[str, Any]],
+    keys: list[dict[str, Any]],
+    tag_keys: list[dict[str, Any]],
+    buttons: list[dict[str, Any]],
+    rules: list[dict[str, Any]],
+) -> str:
+    lines: list[str] = [
+        "# dwm-oomaya Single Source of Truth Configuration (oomaya.toml)",
+        "# Generated by `oomaya-config migrate`.",
+        "# Validate with: oomaya-config validate ~/.config/dwm-oomaya/oomaya.toml",
+        "# Note: In TOML 1.0, top-level arrays (keys/tag_keys/buttons/rules) appear",
+        "#       before [section] headers (or use [[keys]] array-of-tables anywhere).",
+        "",
+        f"schema_version = {SCHEMA_VERSION}",
+        "",
+    ]
+
+    key_order = ("mod", "key", "desc", "func", "exec", "cmd", "layout_idx", "i", "ui", "f")
+    lines.append("keys = [")
+    for item in keys:
+        lines.append(f"  {format_inline_table(item, key_order)},")
+    lines.append("]")
+    lines.append("")
+
+    lines.append("tag_keys = [")
+    for item in tag_keys:
+        lines.append(f"  {format_inline_table(item, ('key', 'tag'))},")
+    lines.append("]")
+    lines.append("")
+
+    btn_order = ("click", "signal", "signum", "mod", "button", "func", "exec", "cmd", "layout_idx", "i", "ui", "f")
+    lines.append("buttons = [")
+    for item in buttons:
+        lines.append(f"  {format_inline_table(item, btn_order)},")
+    lines.append("]")
+    lines.append("")
+
+    rule_order = (
+        "class", "instance", "title", "tags", "isfloating",
+        "alwaysontop", "isterminal", "noswallow", "monitor", "unmanaged"
+    )
+    lines.append("rules = [")
+    for item in rules:
+        lines.append(f"  {format_inline_table(item, rule_order)},")
+    lines.append("]")
+    lines.append("")
+
+    if vars_map:
+        lines.append("[vars]")
+        for k, v in vars_map.items():
+            lines.append(f"{k} = {toml_value(v)}")
+        lines.append("")
+
+    lines.extend([
+        "[shell]",
+        f"mode = {toml_value(shell_mode)}",
+        "",
+        "[appearance]",
+        f"theme = {toml_value(active_theme)}",
+        f"borderpx = {borderpx}",
+        "",
+    ])
+
+    for tname, tbody in custom_themes.items():
+        lines.append(f"[themes.{tname}]")
+        theme_key_order = (*REQUIRED_THEME_COLORS, *OPTIONAL_THEME_COLORS, "dark_mode", "gtk_theme")
+        ordered = [k for k in theme_key_order if k in tbody]
+        ordered.extend(k for k in tbody if k not in ordered)
+        for k in ordered:
+            lines.append(f"{k} = {toml_value(tbody[k])}")
+        lines.append("")
+
+    return "\n".join(lines)
+
+
+def atomic_write_text(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(content)
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def cmd_schema(args: argparse.Namespace) -> int:
+    schema_path = find_schema_path()
+    if schema_path is None:
+        print("oomaya-config: schema/oomaya.schema.json not found", file=sys.stderr)
+        return 1
+    sys.stdout.write(schema_path.read_text(encoding="utf-8"))
+    return 0
+
+
+def cmd_validate(args: argparse.Namespace) -> int:
+    cfg_dir = default_config_dir()
+    config_path = Path(args.config) if args.config else cfg_dir / "oomaya.toml"
+    themes_dir = Path(args.themes_dir) if args.themes_dir else config_path.parent / "themes"
+    plugins_dir = Path(args.plugins_dir) if args.plugins_dir else config_path.parent / "plugins"
+    builtin_path = find_builtin_themes_path(args.builtin_themes)
+
+    res, resolved = validate_and_resolve(
+        config_path, themes_dir, plugins_dir, builtin_path, strict=getattr(args, "strict", False)
+    )
+
+    if args.json:
+        payload: dict[str, Any] = {
+            "ok": res.ok,
+            "config": str(config_path),
+            "errors": res.errors,
+            "warnings": res.warnings,
+        }
+        if resolved is not None:
+            payload["summary"] = {
+                "shell_mode": resolved["shell"]["mode"],
+                "theme": resolved["appearance"]["theme"],
+                "borderpx": resolved["appearance"]["borderpx"],
+                "themes_count": len(resolved["themes"]),
+                "plugins_count": len(resolved["plugins"]),
+                "keys_count": len(resolved["keys"]),
+                "tag_keys_count": len(resolved["tag_keys"]),
+                "buttons_count": len(resolved["buttons"]),
+                "rules_count": len(resolved["rules"]),
+            }
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+    else:
+        for w in res.warnings:
+            print(f"WARN  {w['path']} [{w['field']}]: {w['message']}", file=sys.stderr)
+        for e in res.errors:
+            print(f"ERROR {e['path']} [{e['field']}]: {e['message']}", file=sys.stderr)
+        if res.ok and resolved is not None:
+            print(
+                f"OK {config_path} "
+                f"(theme={resolved['appearance']['theme']}, borderpx={resolved['appearance']['borderpx']}, "
+                f"shell={resolved['shell']['mode']}, keys={len(resolved['keys'])}, "
+                f"tag_keys={len(resolved['tag_keys'])}, buttons={len(resolved['buttons'])}, "
+                f"rules={len(resolved['rules'])}, themes={len(resolved['themes'])}, "
+                f"plugins={len(resolved['plugins'])})"
+            )
+    return 0 if res.ok else 1
+
+
+def cmd_resolve(args: argparse.Namespace) -> int:
+    cfg_dir = default_config_dir()
+    config_path = Path(args.config) if args.config else cfg_dir / "oomaya.toml"
+    themes_dir = Path(args.themes_dir) if args.themes_dir else config_path.parent / "themes"
+    plugins_dir = Path(args.plugins_dir) if args.plugins_dir else config_path.parent / "plugins"
+    builtin_path = find_builtin_themes_path(args.builtin_themes)
+
+    res, resolved = validate_and_resolve(
+        config_path, themes_dir, plugins_dir, builtin_path, strict=getattr(args, "strict", False)
+    )
+    if not res.ok or resolved is None:
+        for e in res.errors:
+            print(f"ERROR {e['path']} [{e['field']}]: {e['message']}", file=sys.stderr)
+        return 1
+
+    rendered = json.dumps(resolved, indent=2, ensure_ascii=False) + "\n"
+    if args.output and args.output != "-":
+        atomic_write_text(Path(args.output), rendered)
+    else:
+        sys.stdout.write(rendered)
+    return 0
+
+
+def cmd_migrate(args: argparse.Namespace) -> int:
+    base_dir = Path(args.config_dir) if args.config_dir else default_config_dir()
+    hotkeys_path = Path(args.hotkeys) if args.hotkeys else base_dir / "hotkeys.toml"
+    themes_path = Path(args.themes) if args.themes else base_dir / "themes.toml"
+    rules_path = Path(args.rules) if args.rules else base_dir / "window-rules.toml"
+    shell_mode_path = Path(args.shell_mode) if args.shell_mode else base_dir / "shell-mode"
+    builtin_path = find_builtin_themes_path(args.builtin_themes)
+
+    hotkeys_doc, herr = load_toml_file(hotkeys_path)
+    if herr or hotkeys_doc is None:
+        print(f"oomaya-config migrate: {herr}", file=sys.stderr)
+        return 1
+
+    themes_doc, terr = load_toml_file(themes_path)
+    if terr or themes_doc is None:
+        print(f"oomaya-config migrate: {terr}", file=sys.stderr)
+        return 1
+
+    rules_doc, rerr = load_toml_file(rules_path)
+    if rerr or rules_doc is None:
+        print(f"oomaya-config migrate: {rerr}", file=sys.stderr)
+        return 1
+
+    builtin_themes, bt_err = load_builtin_themes(builtin_path)
+    if bt_err:
+        print(f"oomaya-config migrate: {bt_err}", file=sys.stderr)
+        return 1
+
+    shell_mode = "quickshell"
+    if shell_mode_path.is_file():
+        raw_mode = shell_mode_path.read_text(encoding="utf-8").strip()
+        if raw_mode in VALID_SHELL_MODES:
+            shell_mode = raw_mode
+        elif raw_mode:
+            print(
+                f"oomaya-config migrate: invalid shell-mode '{raw_mode}' in {shell_mode_path}",
+                file=sys.stderr,
+            )
+            return 1
+
+    raw_vars = hotkeys_doc.get("vars", {})
+    if not isinstance(raw_vars, dict):
+        print("oomaya-config migrate: [vars] in hotkeys.toml must be a table", file=sys.stderr)
+        return 1
+
+    # Legacy hotkeys.toml placed keys/tag_keys/buttons after [vars], which TOML 1.0
+    # parses inside [vars]. Extract them cleanly so migrated oomaya.toml is strict TOML 1.0.
+    keys = hotkeys_doc.get("keys")
+    if keys is None:
+        keys = raw_vars.get("keys", [])
+    tag_keys = hotkeys_doc.get("tag_keys")
+    if tag_keys is None:
+        tag_keys = raw_vars.get("tag_keys", [])
+    buttons = hotkeys_doc.get("buttons")
+    if buttons is None:
+        buttons = raw_vars.get("buttons", [])
+
+    vars_map = {
+        k: v
+        for k, v in raw_vars.items()
+        if k not in {"keys", "tag_keys", "buttons"}
+    }
+
+    active_sec = themes_doc.get("active", {})
+    app_sec = themes_doc.get("appearance", {})
+    active_theme = active_sec.get("theme", "tokyonight") if isinstance(active_sec, dict) else "tokyonight"
+    borderpx = app_sec.get("borderpx", 1) if isinstance(app_sec, dict) else 1
+
+    user_themes = themes_doc.get("theme", {})
+    custom_themes: dict[str, dict[str, Any]] = {}
+    if isinstance(user_themes, dict):
+        for tname, tbody in user_themes.items():
+            if not isinstance(tbody, dict):
+                continue
+            if tname not in builtin_themes or builtin_themes[tname] != tbody:
+                custom_themes[tname] = tbody
+
+    raw_rules = rules_doc.get("rules", [])
+    rules: list[dict[str, Any]] = []
+    for idx, rule in enumerate(raw_rules):
+        if isinstance(rule, dict) and "float" in rule and "isfloating" not in rule:
+            fixed = dict(rule)
+            fixed["isfloating"] = fixed.pop("float")
+            print(
+                f"NOTE: normalized legacy window-rules.toml rules[{idx}] field 'float' -> 'isfloating'",
+                file=sys.stderr,
+            )
+            rules.append(fixed)
+        else:
+            rules.append(rule)
+
+    rendered = render_oomaya_toml(
+        vars_map=vars_map,
+        shell_mode=shell_mode,
+        active_theme=active_theme,
+        borderpx=borderpx,
+        custom_themes=custom_themes,
+        keys=keys,
+        tag_keys=tag_keys,
+        buttons=buttons,
+        rules=rules,
+    )
+
+    # Self-validate generated TOML before writing anything
+    with tempfile.TemporaryDirectory(prefix="oomaya-migrate-check.") as tmpdir:
+        check_path = Path(tmpdir) / "oomaya.toml"
+        check_path.write_text(rendered, encoding="utf-8", newline="\n")
+        res, _ = validate_and_resolve(check_path, None, None, builtin_path)
+        if not res.ok:
+            print("oomaya-config migrate: generated oomaya.toml failed validation:", file=sys.stderr)
+            for e in res.errors:
+                print(f"  ERROR [{e['field']}]: {e['message']}", file=sys.stderr)
+            return 1
+
+    if args.dry_run or args.output == "-":
+        sys.stdout.write(rendered)
+        return 0
+
+    out_path = Path(args.output) if args.output else base_dir / "oomaya.toml"
+    if out_path.exists() and not args.force:
+        print(
+            f"oomaya-config migrate: target already exists: {out_path} (use --force to overwrite)",
+            file=sys.stderr,
+        )
+        return 1
+
+    atomic_write_text(out_path, rendered)
+    print(
+        f"Migrated -> {out_path} "
+        f"(theme={active_theme}, borderpx={borderpx}, shell={shell_mode}, "
+        f"custom_themes={len(custom_themes)}, keys={len(keys)}, "
+        f"tag_keys={len(tag_keys)}, buttons={len(buttons)}, rules={len(rules)})"
+    )
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="oomaya-config",
+        description="Validate, resolve, and migrate dwm-oomaya declarative configuration.",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_schema = sub.add_parser("schema", help="Print the canonical JSON Schema (oomaya.schema.json).")
+    p_schema.set_defaults(func=cmd_schema)
+
+    p_val = sub.add_parser("validate", help="Validate oomaya.toml and optional drop-in themes/plugins.")
+    p_val.add_argument("config", nargs="?", help="Path to oomaya.toml (default: ~/.config/dwm-oomaya/oomaya.toml).")
+    p_val.add_argument("--themes-dir", help="Directory containing drop-in themes/<name>.toml files.")
+    p_val.add_argument("--plugins-dir", help="Directory containing drop-in plugins/<name>/plugin.toml files.")
+    p_val.add_argument("--builtin-themes", help="Path to built-in themes.toml catalog.")
+    p_val.add_argument("--json", action="store_true", help="Emit machine-readable JSON validation output.")
+    p_val.add_argument("--strict", action="store_true", help="Treat warnings (e.g., duplicate keybindings) as errors.")
+    p_val.set_defaults(func=cmd_validate)
+
+    p_res = sub.add_parser("resolve", help="Validate and emit canonical resolved JSON.")
+    p_res.add_argument("config", nargs="?", help="Path to oomaya.toml.")
+    p_res.add_argument("--themes-dir", help="Directory containing drop-in themes/<name>.toml files.")
+    p_res.add_argument("--plugins-dir", help="Directory containing drop-in plugins/<name>/plugin.toml files.")
+    p_res.add_argument("--builtin-themes", help="Path to built-in themes.toml catalog.")
+    p_res.add_argument("-o", "--output", help="Output path (default: stdout).")
+    p_res.set_defaults(func=cmd_resolve)
+
+    p_mig = sub.add_parser("migrate", help="Losslessly migrate legacy TOML files into oomaya.toml.")
+    p_mig.add_argument("--config-dir", help="Directory containing legacy hotkeys.toml, themes.toml, window-rules.toml.")
+    p_mig.add_argument("--hotkeys", help="Explicit path to legacy hotkeys.toml.")
+    p_mig.add_argument("--themes", help="Explicit path to legacy themes.toml.")
+    p_mig.add_argument("--rules", help="Explicit path to legacy window-rules.toml.")
+    p_mig.add_argument("--shell-mode", help="Explicit path to legacy shell-mode file.")
+    p_mig.add_argument("--builtin-themes", help="Path to built-in themes.toml catalog.")
+    p_mig.add_argument("-o", "--output", help="Destination oomaya.toml path (or '-' for stdout).")
+    p_mig.add_argument("--dry-run", action="store_true", help="Print generated oomaya.toml to stdout without writing.")
+    p_mig.add_argument("--force", action="store_true", help="Overwrite existing output file.")
+    p_mig.set_defaults(func=cmd_migrate)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    return int(args.func(args))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
