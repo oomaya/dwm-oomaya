@@ -20,7 +20,7 @@ run:
 install-herdr
 ```
 
-![The dwm-oomaya applications menu in Linutil](/images/linutil-applications.png)
+![The dwm-oomaya applications menu in Linutil](/dwm-oomaya/images/linutil-applications.png)
 
 ## Manual Install
 

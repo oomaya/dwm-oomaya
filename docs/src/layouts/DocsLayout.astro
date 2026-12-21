@@ -18,12 +18,16 @@ const { frontmatter, wide = false } = Astro.props;
 const title = Astro.props.title ?? frontmatter?.title ?? "Documentation";
 const description = Astro.props.description ?? frontmatter?.description ?? "Documentation for the dwm-oomaya X11 desktop (Arch Linux, Fedora, Debian/Ubuntu).";
 const eyebrow = Astro.props.eyebrow ?? frontmatter?.eyebrow ?? "Documentation";
-const pathname = Astro.url.pathname;
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+const withBase = (path: string) => (path === "/" ? `${base}/` : `${base}${path}`);
+const rawPathname = Astro.url.pathname;
+const pathname = base && rawPathname.startsWith(base) ? rawPathname.slice(base.length) || "/" : rawPathname;
 const currentHref = pathname === "/" || pathname === "/index.html" ? "/install.html" : pathname;
 const pageIndex = Math.max(0, navigation.findIndex((item) => item.href === currentHref));
 const previous = pageIndex > 0 ? navigation[pageIndex - 1] : undefined;
 const next = pageIndex < navigation.length - 1 ? navigation[pageIndex + 1] : undefined;
-const canonical = Astro.site ? new URL(pathname === "/index.html" ? "/" : pathname, Astro.site) : null;
+const canonicalPath = pathname === "/index.html" ? "/" : pathname;
+const canonical = Astro.site ? new URL(withBase(canonicalPath), Astro.site) : null;
 ---
 
 <!doctype html>
@@ -51,7 +55,7 @@ const canonical = Astro.site ? new URL(pathname === "/index.html" ? "/" : pathna
         <button class="menu-button" type="button" aria-label="Open documentation navigation" aria-expanded="false" data-menu-button>
           <span></span><span></span><span></span>
         </button>
-        <a class="site-brand" href="/" aria-label="dwm-oomaya documentation home">
+        <a class="site-brand" href={withBase("/")} aria-label="dwm-oomaya documentation home">
           <span class="site-mark">d</span>
           <span><strong>dwm-oomaya</strong><small>X11 desktop</small></span>
         </a>
@@ -79,7 +83,7 @@ const canonical = Astro.site ? new URL(pathname === "/index.html" ? "/" : pathna
               const active = item.href === currentHref;
               return (
                 <li>
-                  <a href={item.href} aria-current={active ? "page" : undefined}>
+                  <a href={withBase(item.href)} aria-current={active ? "page" : undefined}>
                     <span>{item.index}</span>
                     <strong>{item.label}</strong>
                   </a>
@@ -105,8 +109,8 @@ const canonical = Astro.site ? new URL(pathname === "/index.html" ? "/" : pathna
           <slot />
         </article>
         <nav class="page-turner" aria-label="Previous and next documentation pages">
-          {previous ? <a class="page-previous" href={previous.href}><span>Previous</span><strong>{previous.label}</strong></a> : <span></span>}
-          {next ? <a class="page-next" href={next.href}><span>Next</span><strong>{next.label}</strong></a> : <span></span>}
+          {previous ? <a class="page-previous" href={withBase(previous.href)}><span>Previous</span><strong>{previous.label}</strong></a> : <span></span>}
+          {next ? <a class="page-next" href={withBase(next.href)}><span>Next</span><strong>{next.label}</strong></a> : <span></span>}
         </nav>
         <footer class="site-footer">
           <p>dwm-oomaya is an open source X11 desktop for Arch Linux, Fedora, and Debian/Ubuntu.</p>
