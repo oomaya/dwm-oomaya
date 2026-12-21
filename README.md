@@ -22,8 +22,6 @@
   </p>
 </div>
 
-> [!NOTE]
-> **Agent-first transition in progress** — keybindings, configuration, and documentation may not reflect the latest behavior yet.
 
 ---
 

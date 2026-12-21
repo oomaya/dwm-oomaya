@@ -854,18 +854,3 @@ input {
     transition-duration: 0.01ms !important;
   }
 }
-
-.transition-notice {
-  margin: 0 0 1.5rem;
-  padding: 0.7rem 1rem;
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--orange);
-  background: var(--panel);
-  color: var(--muted);
-  font-size: 0.9rem;
-  line-height: 1.5;
-}
-
-.transition-notice strong {
-  color: var(--ink);
-}
