@@ -105,6 +105,9 @@ const canonical = Astro.site ? new URL(withBase(canonicalPath), Astro.site) : nu
           <span>{eyebrow}</span>
           <span>Updated with the current release</span>
         </div>
+        <aside class="transition-notice" role="note">
+          <strong>Agent-first transition in progress</strong> — keybindings, configuration, and documentation may not reflect the latest behavior yet.
+        </aside>
         <article class:list={["doc-content", { "doc-content-wide": wide }]}>
           <slot />
         </article>
