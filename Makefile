@@ -308,8 +308,8 @@ install-user:
 	@echo "==> Syncing local repo to data dir..."
 	mkdir -p ${DATA_DIR}
 	if [ "$$(realpath .)" != "$$(realpath ${DATA_DIR})" ]; then \
-		rm -rf "${DATA_DIR}/config" "${DATA_DIR}/scripts"; \
-		cp -a --no-preserve=ownership config scripts "${DATA_DIR}/"; \
+		rm -rf "${DATA_DIR}/config" "${DATA_DIR}/scripts" "${DATA_DIR}/schema" "${DATA_DIR}/examples"; \
+		cp -a --no-preserve=ownership config scripts schema examples "${DATA_DIR}/"; \
 	fi
 	@echo "==> Seeding application config without overwriting user files..."
 	mkdir -p ${CFG_DIR}
