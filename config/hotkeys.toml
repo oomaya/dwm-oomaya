@@ -130,7 +130,7 @@ keys = [
   { mod="SUPER",            key="Tab",     desc="Cycle layouts forward",   func="cyclelayout", i=1 },
   { mod="SUPER SHIFT",      key="Tab",     desc="Cycle layouts reverse",   func="cyclelayout", i=-1 },
   { mod="SUPER",            key="q",       desc="Close window",            func="killclient" },
-  { mod="SUPER",            key="e",       desc="File Manager",            func="spawn",       cmd="xdg-open ~ || thunar || pcmanfm" },
+  { mod="SUPER",            key="e",       desc="File Manager",            func="spawn",       cmd="dwm-default-apps open file-manager" },
   { mod="SUPER CTRL",       key="e",       desc="Hide/stash window",       func="hidewin" },
   { mod="SUPER CTRL SHIFT", key="e",       desc="Restore hidden window",   func="restorewin" },
   { mod="SUPER",            key="Left",    desc="Prev tag (shiftview)",    func="shiftview",   i=-1 },

@@ -1115,4 +1115,264 @@ if command -v inotifywait >/dev/null 2>&1; then
 	watch_pid=
 fi
 
+# ── ADR-002: open <role>, territory checks, teaching errors, shim non-candidacy ──
+open_work=$work/open-role
+mkdir -p "$open_work/bin" "$open_work/data/applications" "$open_work/config/dwm-oomaya" "$open_work/state"
+for stub_cmd in firefox files editor tuieditor alacritty ghostty imgview vidplay; do
+	cat >"$open_work/bin/$stub_cmd" <<'SCRIPT'
+#!/bin/sh
+set -eu
+out=${DWM_TEST_LAUNCH_LOG:?}
+printf '%s' "$(basename "$0")" >"$out"
+for arg in "$@"; do
+	printf '\t%s' "$arg" >>"$out"
+done
+printf '\n' >>"$out"
+SCRIPT
+done
+cp "$work/bin/xdg-mime" "$work/bin/xdg-settings" "$work/bin/xdg-open" "$open_work/bin/"
+chmod +x "$open_work/bin/"*
+
+cat >"$open_work/data/applications/firefox.desktop" <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=Firefox
+Categories=Network;WebBrowser;
+MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+Exec=firefox %u
+DESKTOP
+
+cat >"$open_work/data/applications/org.example.Files.desktop" <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=Files
+Categories=System;FileManager;
+MimeType=inode/directory;
+Exec=files %U
+DESKTOP
+
+cat >"$open_work/data/applications/org.example.Editor.desktop" <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=Editor
+Categories=Utility;TextEditor;
+MimeType=text/plain;
+Exec=editor %F
+DESKTOP
+
+cat >"$open_work/data/applications/Alacritty.desktop" <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=Alacritty
+Categories=System;TerminalEmulator;
+TryExec=alacritty
+Exec=alacritty
+DESKTOP
+
+cat >"$open_work/data/applications/chromium.desktop" <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=Stale Chromium
+Categories=Network;WebBrowser;
+MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+Exec=/usr/bin/missing-dwm-test-chromium %U
+DESKTOP
+
+cat >"$open_work/data/applications/org.example.TuiEditor.desktop" <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=TUI Editor
+Categories=Utility;TextEditor;
+MimeType=text/plain;
+Exec=tuieditor %F
+Terminal=true
+DESKTOP
+
+cat >"$open_work/data/applications/org.example.Viewer.desktop" <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=Image Viewer
+Categories=Graphics;ImageViewer;
+MimeType=image/png;image/jpeg;
+Exec=imgview %f
+DESKTOP
+
+cat >"$open_work/data/applications/org.example.Player.desktop" <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=Video Player
+Categories=AudioVideo;Video;
+MimeType=video/mp4;
+Exec=vidplay %U
+DESKTOP
+
+cat >"$open_work/config/mimeapps.list" <<'EOF'
+[Default Applications]
+x-scheme-handler/http=firefox.desktop
+x-scheme-handler/https=firefox.desktop
+inode/directory=org.example.Files.desktop
+text/plain=org.example.Editor.desktop
+image/png=org.example.Viewer.desktop
+video/mp4=org.example.Player.desktop
+EOF
+
+cat >"$open_work/config/dwm-oomaya/hotkeys.toml" <<'EOF'
+[vars]
+terminal = "alacritty"
+EOF
+
+open_env=(
+	DWM_TEST_STATE="$open_work"
+	DWM_TEST_LAUNCH_LOG="$open_work/launch.log"
+	HOME="$open_work"
+	PATH="$open_work/bin:/usr/bin:/bin"
+	XDG_CONFIG_HOME="$open_work/config"
+	XDG_DATA_HOME="$open_work/data"
+	XDG_DATA_DIRS="$work/empty"
+	XDG_STATE_HOME="$open_work/state"
+)
+
+run_open_helper() {
+	env "${open_env[@]}" "$BASH_BIN" "$HELPER" "$@"
+}
+
+# 1. Resolve + launch for all 6 roles (including optional target args)
+rm -f "$open_work/launch.log"
+run_open_helper open browser
+grep -Fqx 'firefox' "$open_work/launch.log"
+
+rm -f "$open_work/launch.log"
+run_open_helper open browser 'https://oomaya.test/docs'
+grep -Fqx $'firefox\thttps://oomaya.test/docs' "$open_work/launch.log"
+
+rm -f "$open_work/launch.log"
+run_open_helper open file-manager
+grep -Fqx 'files' "$open_work/launch.log"
+
+rm -f "$open_work/launch.log"
+run_open_helper open file-manager '/tmp/my folder'
+grep -Fqx $'files\t/tmp/my folder' "$open_work/launch.log"
+
+rm -f "$open_work/launch.log"
+run_open_helper open editor '/tmp/note.txt'
+grep -Fqx $'editor\t/tmp/note.txt' "$open_work/launch.log"
+
+rm -f "$open_work/launch.log"
+run_open_helper open terminal
+grep -Fqx 'alacritty' "$open_work/launch.log"
+
+rm -f "$open_work/launch.log"
+run_open_helper open image-viewer '/tmp/pic.png'
+grep -Fqx $'imgview\t/tmp/pic.png' "$open_work/launch.log"
+
+rm -f "$open_work/launch.log"
+run_open_helper open video-player '/tmp/clip.mp4'
+grep -Fqx $'vidplay\t/tmp/clip.mp4' "$open_work/launch.log"
+
+# Terminal=true editor wraps with configured terminal
+cat >"$open_work/config/mimeapps.list" <<'EOF'
+[Default Applications]
+x-scheme-handler/http=firefox.desktop
+inode/directory=org.example.Files.desktop
+text/plain=org.example.TuiEditor.desktop
+image/png=org.example.Viewer.desktop
+video/mp4=org.example.Player.desktop
+EOF
+rm -f "$open_work/launch.log"
+run_open_helper open editor '/tmp/tui.txt'
+grep -Fqx $'alacritty\t-e\ttuieditor\t/tmp/tui.txt' "$open_work/launch.log"
+
+# Custom terminal command in hotkeys.toml (e.g. ghostty) resolves via PATH territory check
+printf '[vars]\nterminal = "ghostty"\n' >"$open_work/config/dwm-oomaya/hotkeys.toml"
+rm -f "$open_work/launch.log"
+run_open_helper open terminal
+grep -Fqx 'ghostty' "$open_work/launch.log"
+
+# Legacy open (no args) still opens https:// via xdg-open after territory check
+rm -f "$open_work/opened"
+run_open_helper open
+grep -Fqx 'https://' "$open_work/opened"
+
+# 2. Stale / phantom defaults fail with teaching error and never launch an arbitrary app
+cat >"$open_work/config/mimeapps.list" <<'EOF'
+[Default Applications]
+x-scheme-handler/http=chromium.desktop
+inode/directory=phantom-fm.desktop
+EOF
+rm -f "$open_work/launch.log" "$open_work/opened"
+expect_status 1 run_open_helper open file-manager
+[[ ! -e $open_work/launch.log ]]
+grep -Fq 'dwm-settings-hub' "$work/failure.err"
+grep -Fq 'dwm-default-apps set-role file-manager' "$work/failure.err"
+
+expect_status 1 run_open_helper open browser
+[[ ! -e $open_work/launch.log ]]
+grep -Fq 'dwm-settings-hub' "$work/failure.err"
+grep -Fq 'dwm-default-apps set-role browser' "$work/failure.err"
+
+# Legacy open [url] also rejects stale browser default
+expect_status 1 run_open_helper open 'https://example.test'
+[[ ! -e $open_work/opened ]]
+grep -Fq 'dwm-default-apps set-role browser' "$work/failure.err"
+
+# Stale terminal command fails with teaching error
+printf '[vars]\nterminal = "missing-term-bin"\n' >"$open_work/config/dwm-oomaya/hotkeys.toml"
+expect_status 1 run_open_helper open terminal
+[[ ! -e $open_work/launch.log ]]
+grep -Fq 'dwm-settings-hub' "$work/failure.err"
+grep -Fq 'dwm-default-apps set-role terminal' "$work/failure.err"
+
+# 3. Unset defaults fail with teaching error
+: >"$open_work/config/mimeapps.list"
+rm -f "$open_work/launch.log"
+for unset_role in browser file-manager editor image-viewer video-player; do
+	expect_status 1 run_open_helper open "$unset_role"
+	[[ ! -e $open_work/launch.log ]]
+	grep -Fq 'dwm-settings-hub' "$work/failure.err"
+	grep -Fq "dwm-default-apps set-role $unset_role" "$work/failure.err"
+done
+
+# 4. Shipped generic .desktop shims: non-candidacy and no app names / MimeType
+shim_data=$open_work/shim-data
+mkdir -p "$shim_data/applications"
+cp "$ROOT_DIR"/desktop/dwm-default-*.desktop "$shim_data/applications/"
+[[ -f $shim_data/applications/dwm-default-file-manager.desktop ]]
+for shim_file in "$shim_data"/applications/dwm-default-*.desktop; do
+	! grep -qi '^MimeType=' "$shim_file"
+	! grep -qiE 'thunar|pcmanfm|nautilus|dolphin|strata|firefox|brave|chromium|alacritty|kitty|ghostty|neovim|nvim' "$shim_file"
+done
+# Even if dwm-default-apps itself is on PATH, shims must never appear as candidates
+ln -sf "$HELPER" "$open_work/bin/dwm-default-apps"
+env "${open_env[@]}" XDG_DATA_DIRS="$shim_data:$open_work/data" \
+	"$BASH_BIN" "$HELPER" snapshot >"$open_work/shim-snapshot"
+! grep -Fq 'dwm-default-file-manager.desktop' "$open_work/shim-snapshot"
+! grep -Fq 'dwm-default-browser.desktop' "$open_work/shim-snapshot"
+! grep -Fq 'dwm-default-editor.desktop' "$open_work/shim-snapshot"
+! grep -Fq 'dwm-default-terminal.desktop' "$open_work/shim-snapshot"
+expect_status 1 env "${open_env[@]}" XDG_DATA_DIRS="$shim_data:$open_work/data" \
+	"$BASH_BIN" "$HELPER" set-role file-manager dwm-default-file-manager.desktop
+
+# Malicious/misconfigured self-referential shim with inode/directory is still blocked
+cat >"$shim_data/applications/evil-shim.desktop" <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=Evil Shim
+Categories=System;FileManager;
+MimeType=inode/directory;
+Exec=dwm-default-apps open file-manager
+DESKTOP
+env "${open_env[@]}" XDG_DATA_DIRS="$shim_data:$open_work/data" \
+	"$BASH_BIN" "$HELPER" snapshot >"$open_work/evil-snapshot"
+! grep -Fq 'evil-shim.desktop' "$open_work/evil-snapshot"
+printf '[Default Applications]\ninode/directory=evil-shim.desktop\n' >"$open_work/config/mimeapps.list"
+expect_status 1 env "${open_env[@]}" XDG_DATA_DIRS="$shim_data:$open_work/data" \
+	"$BASH_BIN" "$HELPER" open file-manager
+grep -Fq 'dwm-default-apps set-role file-manager' "$work/failure.err"
+
+# 5. SUPER+e default keybinding regression check (ADR-002 razor)
+grep -Fq 'cmd="dwm-default-apps open file-manager"' "$ROOT_DIR/config/hotkeys.toml"
+grep -Fq 'SHCMD("dwm-default-apps open file-manager")' "$ROOT_DIR/config.def.h"
+! grep -Fq 'xdg-open ~ || thunar || pcmanfm' "$ROOT_DIR/config/hotkeys.toml"
+! grep -Fq 'xdg-open ~ || thunar || pcmanfm' "$ROOT_DIR/config.def.h"
+
 printf 'dwm-default-apps versioned backend: PASS\n'

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=File Manager
+GenericName=Default File Manager
+Comment=Open the configured default file manager
+Exec=dwm-default-apps open file-manager
+Icon=system-file-manager
+Terminal=false
+Categories=Utility;
+Keywords=files;folders;directory;default;

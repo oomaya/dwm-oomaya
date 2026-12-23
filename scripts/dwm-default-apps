@@ -33,8 +33,10 @@ desktop_parsed_hidden=
 desktop_parsed_nodisplay=
 desktop_parsed_try_exec=
 desktop_parsed_exec=
+desktop_parsed_terminal=
 desktop_parsed_categories=
 desktop_parsed_mime_types=
+desktop_exec_argv=()
 
 browser_mimes=(
 	x-scheme-handler/http
@@ -87,6 +89,7 @@ Usage:
   dwm-default-apps status
   dwm-default-apps browsers
   dwm-default-apps set-browser <desktop-id>
+  dwm-default-apps open <browser|terminal|file-manager|editor|image-viewer|video-player> [target...]
   dwm-default-apps open [url]
 EOF
 }
@@ -216,6 +219,7 @@ parse_desktop_file() {
 	desktop_parsed_nodisplay=
 	desktop_parsed_try_exec=
 	desktop_parsed_exec=
+	desktop_parsed_terminal=
 	desktop_parsed_categories=
 	desktop_parsed_mime_types=
 	[[ -f $file && ! -L $file ]] || return 1
@@ -249,6 +253,7 @@ parse_desktop_file() {
 			print "nodisplay\t" value["NoDisplay"]
 			print "try-exec\t" value["TryExec"]
 			print "exec\t" value["Exec"]
+			print "terminal\t" value["Terminal"]
 			print "categories\t" value["Categories"]
 			print "mime-types\t" value["MimeType"]
 		}
@@ -261,6 +266,7 @@ parse_desktop_file() {
 		nodisplay) desktop_parsed_nodisplay=$value ;;
 		try-exec) desktop_parsed_try_exec=$value ;;
 		exec) desktop_parsed_exec=$value ;;
+		terminal) desktop_parsed_terminal=$value ;;
 		categories) desktop_parsed_categories=$value ;;
 		mime-types) desktop_parsed_mime_types=$value ;;
 		esac
@@ -282,6 +288,7 @@ desktop_value() {
 	NoDisplay) printf '%s\n' "$desktop_parsed_nodisplay" ;;
 	TryExec) printf '%s\n' "$desktop_parsed_try_exec" ;;
 	Exec) printf '%s\n' "$desktop_parsed_exec" ;;
+	Terminal) printf '%s\n' "$desktop_parsed_terminal" ;;
 	Categories) printf '%s\n' "$desktop_parsed_categories" ;;
 	MimeType) printf '%s\n' "$desktop_parsed_mime_types" ;;
 	*) return 1 ;;
@@ -292,6 +299,24 @@ desktop_token_present() {
 	local value=$1
 	local token=$2
 	[[ ";$value;" == *";$token;"* ]]
+}
+
+desktop_exec_command() {
+	local exec_value=$1
+	local exec_command
+	if [[ $exec_value =~ ^\"([^\"]+)\"([[:space:]]|$) ]]; then
+		exec_command=${BASH_REMATCH[1]}
+	else
+		exec_command=${exec_value%%[[:space:]]*}
+	fi
+	printf '%s\n' "$exec_command"
+}
+
+desktop_is_self_shim() {
+	local exec_command
+	[[ -n $desktop_parsed_exec ]] || return 1
+	exec_command=$(desktop_exec_command "$desktop_parsed_exec")
+	[[ $exec_command == dwm-default-apps || $exec_command == */dwm-default-apps ]]
 }
 
 desktop_usable() {
@@ -312,11 +337,7 @@ desktop_usable() {
 	fi
 	exec_value=$desktop_parsed_exec
 	[[ -n $exec_value ]] || return 1
-	if [[ $exec_value =~ ^\"([^\"]+)\"([[:space:]]|$) ]]; then
-		exec_command=${BASH_REMATCH[1]}
-	else
-		exec_command=${exec_value%%[[:space:]]*}
-	fi
+	exec_command=$(desktop_exec_command "$exec_value")
 	[[ -n $exec_command && $exec_command != env ]] || return 1
 	if [[ $exec_command == */* ]]; then
 		[[ -x $exec_command ]] || return 1
@@ -339,6 +360,9 @@ desktop_matches_role() {
 
 parsed_desktop_matches_role() {
 	local role=$1
+	if desktop_is_self_shim; then
+		return 1
+	fi
 	case $role in
 	browser)
 		desktop_token_present "$desktop_parsed_categories" WebBrowser ||
@@ -1395,15 +1419,273 @@ status() {
 	printf 'text/plain=%s\n' "$(query_mime text/plain 2>/dev/null || true)"
 }
 
+emit_role_unset_error() {
+	local role=$1
+	printf 'dwm-default-apps: no default %s configured.\n' "$role" >&2
+	printf 'Set one in Settings Hub (dwm-settings-hub -> Defaults) or run:\n' >&2
+	printf '  dwm-default-apps set-role %s <desktop-id>\n' "$role" >&2
+	printf 'List available candidates with:\n' >&2
+	printf '  dwm-default-apps snapshot\n' >&2
+}
+
+emit_role_stale_error() {
+	local role=$1
+	local target=$2
+	local reason=$3
+	printf 'dwm-default-apps: configured default %s (%s) is not launchable (%s).\n' \
+		"$role" "$target" "$reason" >&2
+	printf 'Update it in Settings Hub (dwm-settings-hub -> Defaults) or run:\n' >&2
+	printf '  dwm-default-apps set-role %s <desktop-id>\n' "$role" >&2
+	printf 'List available candidates with:\n' >&2
+	printf '  dwm-default-apps snapshot\n' >&2
+}
+
+parse_desktop_exec_argv() {
+	local exec_string=$1
+	shift
+	local -a targets=("$@")
+	local -a raw_tokens=()
+	local i=0 len=${#exec_string} ch next_ch token="" in_token=0 in_dquote=0 in_squote=0
+	local targets_used=0 expanded code
+
+	desktop_exec_argv=()
+	while ((i < len)); do
+		ch=${exec_string:i:1}
+		if ((in_dquote)); then
+			if [[ $ch == '\' ]] && ((i + 1 < len)); then
+				next_ch=${exec_string:i+1:1}
+				case $next_ch in
+				'"' | '`' | '$' | '\')
+					token+=$next_ch
+					((i += 2))
+					continue
+					;;
+				esac
+			elif [[ $ch == '"' ]]; then
+				in_dquote=0
+				((i += 1))
+				continue
+			fi
+			token+=$ch
+			in_token=1
+			((i += 1))
+		elif ((in_squote)); then
+			if [[ $ch == "'" ]]; then
+				in_squote=0
+			else
+				token+=$ch
+				in_token=1
+			fi
+			((i += 1))
+		else
+			case $ch in
+			' ' | $'\t')
+				if ((in_token)); then
+					raw_tokens+=("$token")
+					token=""
+					in_token=0
+				fi
+				((i += 1))
+				;;
+			'"')
+				in_dquote=1
+				in_token=1
+				((i += 1))
+				;;
+			"'")
+				in_squote=1
+				in_token=1
+				((i += 1))
+				;;
+			'\')
+				if ((i + 1 < len)); then
+					token+=${exec_string:i+1:1}
+					in_token=1
+					((i += 2))
+				else
+					token+=$ch
+					in_token=1
+					((i += 1))
+				fi
+				;;
+			*)
+				token+=$ch
+				in_token=1
+				((i += 1))
+				;;
+			esac
+		fi
+	done
+	if ((in_token)); then
+		raw_tokens+=("$token")
+	fi
+
+	for token in "${raw_tokens[@]}"; do
+		case $token in
+		%f | %u)
+			if ((${#targets[@]} > 0)); then
+				desktop_exec_argv+=("${targets[0]}")
+				targets_used=1
+			fi
+			;;
+		%F | %U)
+			if ((${#targets[@]} > 0)); then
+				desktop_exec_argv+=("${targets[@]}")
+				targets_used=1
+			fi
+			;;
+		%i | %c | %k | %d | %D | %n | %N | %v | %m) ;;
+		*)
+			if [[ $token == *%* ]]; then
+				expanded=""
+				i=0
+				len=${#token}
+				while ((i < len)); do
+					ch=${token:i:1}
+					if [[ $ch == '%' ]] && ((i + 1 < len)); then
+						code=${token:i+1:1}
+						case $code in
+						%) expanded+='%' ;;
+						f | u)
+							if ((${#targets[@]} > 0)); then
+								expanded+=${targets[0]}
+								targets_used=1
+							fi
+							;;
+						F | U | i | c | k | d | D | n | N | v | m) ;;
+						*) expanded+="%$code" ;;
+						esac
+						((i += 2))
+					else
+						expanded+=$ch
+						((i += 1))
+					fi
+				done
+				[[ -n $expanded ]] && desktop_exec_argv+=("$expanded")
+			else
+				desktop_exec_argv+=("$token")
+			fi
+			;;
+		esac
+	done
+
+	if ((targets_used == 0 && ${#targets[@]} > 0)); then
+		desktop_exec_argv+=("${targets[@]}")
+	fi
+}
+
+resolve_terminal_command_for_open() {
+	local command_name='' fallback_file=''
+	if [[ -e $hotkeys_file || -L $hotkeys_file ]]; then
+		if safe_regular_state_file "$hotkeys_file"; then
+			command_name=$(read_terminal_command "$hotkeys_file" 2>/dev/null || true)
+		fi
+	else
+		fallback_file=$(current_hotkeys_file 2>/dev/null || true)
+		[[ -z $fallback_file ]] || command_name=$(read_terminal_command "$fallback_file" 2>/dev/null || true)
+	fi
+	if [[ -z $command_name ]]; then
+		emit_role_unset_error terminal
+		return 1
+	fi
+	if [[ $command_name == dwm-default-apps || $command_name == */dwm-default-apps ]]; then
+		emit_role_stale_error terminal "$command_name" "command invokes dwm-default-apps"
+		return 1
+	fi
+	if [[ $command_name == */* ]]; then
+		if [[ ! -x $command_name ]]; then
+			emit_role_stale_error terminal "$command_name" "executable not found"
+			return 1
+		fi
+	else
+		if ! command -v "$command_name" >/dev/null 2>&1; then
+			emit_role_stale_error terminal "$command_name" "executable not found"
+			return 1
+		fi
+	fi
+	printf '%s\n' "$command_name"
+}
+
+open_role() {
+	local role=$1
+	shift
+	local current='' file='' term_cmd=''
+
+	case $role in
+	terminal)
+		term_cmd=$(resolve_terminal_command_for_open) || return 1
+		exec "$term_cmd" "$@"
+		;;
+	browser)
+		current=$(query_browser 2>/dev/null || true)
+		;;
+	file-manager)
+		current=$(query_mime inode/directory 2>/dev/null || true)
+		;;
+	editor)
+		current=$(query_mime text/plain 2>/dev/null || true)
+		;;
+	image-viewer)
+		current=$(query_mime image/png 2>/dev/null || true)
+		;;
+	video-player)
+		current=$(query_mime video/mp4 2>/dev/null || true)
+		;;
+	*)
+		printf 'dwm-default-apps: invalid role: %s\n' "$role" >&2
+		return 2
+		;;
+	esac
+
+	if [[ -z $current ]]; then
+		emit_role_unset_error "$role"
+		return 1
+	fi
+	file=$(desktop_file_for_id "$current" 2>/dev/null || true)
+	if [[ -z $file ]]; then
+		emit_role_stale_error "$role" "$current" "desktop file not found"
+		return 1
+	fi
+	if ! desktop_usable "$file"; then
+		emit_role_stale_error "$role" "$current" "desktop entry or executable is unavailable"
+		return 1
+	fi
+	if desktop_is_self_shim; then
+		emit_role_stale_error "$role" "$current" "desktop entry invokes dwm-default-apps"
+		return 1
+	fi
+	parse_desktop_exec_argv "$desktop_parsed_exec" "$@"
+	if ((${#desktop_exec_argv[@]} == 0)); then
+		emit_role_stale_error "$role" "$current" "empty Exec command"
+		return 1
+	fi
+	if [[ $desktop_parsed_terminal == true ]]; then
+		term_cmd=$(resolve_terminal_command_for_open) || return 1
+		exec "$term_cmd" -e "${desktop_exec_argv[@]}"
+	fi
+	exec "${desktop_exec_argv[@]}"
+}
+
 open_browser() {
 	local url=${1:-https://}
-	local current
+	local current file
 	need_cmd xdg-open
 	current=$(query_browser 2>/dev/null || true)
 	if [[ -z $current ]]; then
-		printf 'dwm-default-apps: no default browser configured.\n' >&2
-		printf 'Run: dwm-default-apps browsers\n' >&2
-		printf 'Then: dwm-default-apps set-browser <desktop-id>\n' >&2
+		emit_role_unset_error browser
+		return 1
+	fi
+	file=$(desktop_file_for_id "$current" 2>/dev/null || true)
+	if [[ -z $file ]]; then
+		emit_role_stale_error browser "$current" "desktop file not found"
+		return 1
+	fi
+	if ! desktop_usable "$file"; then
+		emit_role_stale_error browser "$current" "desktop entry or executable is unavailable"
+		return 1
+	fi
+	if desktop_is_self_shim; then
+		emit_role_stale_error browser "$current" "desktop entry invokes dwm-default-apps"
 		return 1
 	fi
 	exec xdg-open "$url"
@@ -1736,6 +2018,7 @@ watch_defaults() {
 
 main() {
 	local cmd=${1:-}
+	local role=
 	case $cmd in
 	snapshot)
 		[[ $# -eq 1 ]] || {
@@ -1814,11 +2097,26 @@ main() {
 		printf 'Default browser set to %s\n' "$2"
 		;;
 	open)
-		[[ $# -le 2 ]] || {
-			usage >&2
-			return 2
-		}
-		open_browser "${2:-https://}"
+		if [[ $# -eq 1 ]]; then
+			open_browser "https://"
+		else
+			case $2 in
+			browser | terminal | file-manager | editor | image-viewer | video-player)
+				role=$2
+				shift 2
+				open_role "$role" "$@"
+				;;
+			*)
+				if [[ $# -eq 2 ]]; then
+					open_browser "$2"
+				else
+					printf 'dwm-default-apps: invalid role: %s\n' "$2" >&2
+					usage >&2
+					return 2
+				fi
+				;;
+			esac
+		fi
 		;;
 	-h | --help | help) usage ;;
 	*)

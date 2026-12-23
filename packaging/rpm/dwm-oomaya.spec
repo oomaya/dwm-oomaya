@@ -149,6 +149,7 @@ install -pm0644 config/window-rules.toml %{buildroot}%{_datadir}/%{name}/config/
 %{_libexecdir}/%{name}/dwm-settings-display-root
 %{_prefix}/lib/systemd/user/dwm-oomayad.service
 %{_datadir}/xsessions/dwm.desktop
+%{_datadir}/applications/dwm-default-*.desktop
 %{_mandir}/man1/dwm.1*
 %{_datadir}/icons/Capitaine-Cursors
 %{_datadir}/icons/Capitaine-Cursors-White

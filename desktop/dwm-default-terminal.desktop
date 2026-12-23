@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Terminal
+GenericName=Default Terminal
+Comment=Open the configured default terminal emulator
+Exec=dwm-default-apps open terminal
+Icon=utilities-terminal
+Terminal=false
+Categories=Utility;
+Keywords=shell;console;command;default;

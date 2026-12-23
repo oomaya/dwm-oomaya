@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Web Browser
+GenericName=Default Web Browser
+Comment=Open the configured default web browser
+Exec=dwm-default-apps open browser
+Icon=web-browser
+Terminal=false
+Categories=Utility;
+Keywords=web;internet;browser;default;

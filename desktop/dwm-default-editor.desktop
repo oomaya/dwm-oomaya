@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Text Editor
+GenericName=Default Text Editor
+Comment=Open the configured default text editor
+Exec=dwm-default-apps open editor
+Icon=accessories-text-editor
+Terminal=false
+Categories=Utility;
+Keywords=text;editor;code;default;

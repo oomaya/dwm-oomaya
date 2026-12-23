@@ -250,7 +250,7 @@ static const Key keys[] = {
     { Mod1Mask|ShiftMask,               XK_r,       restart,        {0} },
 
     // file manager (Super + E)
-    { MODKEY,                           XK_e,       spawn,          SHCMD("xdg-open ~ || thunar || pcmanfm") },
+    { MODKEY,                           XK_e,       spawn,          SHCMD("dwm-default-apps open file-manager") },
 
     // hide & restore windows
     { MODKEY|ControlMask,               XK_e,       hidewin,        {0} },

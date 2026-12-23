@@ -83,6 +83,12 @@ INSTALL_COMMANDS = \
 	scripts/xdg-enable-autostart.sh \
 	scripts/xscreensaver-setup.sh
 INSTALL_COMMAND_NAMES = $(notdir ${INSTALL_COMMANDS})
+DEFAULT_APP_SHIMS = \
+	desktop/dwm-default-file-manager.desktop \
+	desktop/dwm-default-browser.desktop \
+	desktop/dwm-default-editor.desktop \
+	desktop/dwm-default-terminal.desktop
+DEFAULT_APP_SHIM_NAMES = $(notdir ${DEFAULT_APP_SHIMS})
 PRIVILEGED_HELPERS = scripts/dwm-settings-display-root
 PRIVILEGED_HELPER_DIR = ${PREFIX}/libexec/dwm-oomaya
 
@@ -216,6 +222,10 @@ install-system:
 	sed "s/VERSION/${VERSION}/g" dwm.1 | install -Dm644 /dev/stdin ${DESTDIR}${MANPREFIX}/man1/dwm.1
 	sed "s|@PREFIX@|${PREFIX}|g" dwm.desktop | \
 		install -Dm644 /dev/stdin ${DESTDIR}${XSESSIONSDIR}/dwm.desktop
+	@echo "==> Installing default-app launcher shims..."
+	for f in ${DEFAULT_APP_SHIMS}; do \
+		install -Dm644 "$$f" ${DESTDIR}${DATADIR}/applications/$$(basename "$$f"); \
+	done
 	@echo "==> Installing scripts to PATH..."
 	for f in ${INSTALL_COMMANDS}; do \
 		install -Dm755 "$$f" ${DESTDIR}${PREFIX}/bin/$$(basename "$$f"); \
@@ -300,6 +310,10 @@ install-user:
 	fi
 	@echo "==> Installing scripts to user PATH..."
 	$(MAKE) install-scripts USER_HOME="${USER_HOME}" OWNER="${OWNER}"
+	@echo "==> Installing default-app launcher shims..."
+	for f in ${DEFAULT_APP_SHIMS}; do \
+		install -Dm644 "$$f" "${XDG_DATA_HOME}/applications/$$(basename "$$f")"; \
+	done
 	if [ ! -e "${USER_HOME}/.xinitrc" ]; then \
 		install -Dm644 scripts/.xinitrc "${USER_HOME}/.xinitrc"; \
 	else \
@@ -403,6 +417,9 @@ uninstall:
 	for name in ${INSTALL_COMMAND_NAMES}; do \
 		rm -f ${DESTDIR}${PREFIX}/bin/$$name; \
 	done
+	for name in ${DEFAULT_APP_SHIM_NAMES}; do \
+		rm -f ${DESTDIR}${DATADIR}/applications/$$name; \
+	done
 	rm -f ${DESTDIR}${PRIVILEGED_HELPER_DIR}/dwm-settings-display-root
 
 release: dwm
@@ -414,7 +431,7 @@ release: dwm
 	install -Dm644 LICENSE "$$root/LICENSE"; \
 	install -Dm644 scripts/.xinitrc "$$root/.xinitrc"; \
 	sed "s|@PREFIX@|${PREFIX}|g" dwm.desktop > "$$root/dwm.desktop"; \
-	cp -a assets config scripts "$$root/"; \
+	cp -a assets config desktop scripts "$$root/"; \
 	find "$$root" -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +; \
 	tar --sort=name \
 		--mtime="@${SOURCE_DATE_EPOCH}" \

@@ -84,7 +84,7 @@ eyebrow: Reference
 | `SUPER` + `Tab` | Cycle layouts forward | `cyclelayout(i=1)` |
 | `SUPER` + `SHIFT` + `Tab` | Cycle layouts reverse | `cyclelayout(i=-1)` |
 | `SUPER` + `q` | Close window | `killclient` |
-| `SUPER` + `e` | File Manager | `xdg-open ~ \|\| thunar \|\| pcmanfm` |
+| `SUPER` + `e` | File Manager | `dwm-default-apps open file-manager` |
 | `SUPER` + `CTRL` + `e` | Hide/stash window | `hidewin` |
 | `SUPER` + `CTRL` + `SHIFT` + `e` | Restore hidden window | `restorewin` |
 | `SUPER` + `Left` | Prev tag (shiftview) | `shiftview(i=-1)` |
