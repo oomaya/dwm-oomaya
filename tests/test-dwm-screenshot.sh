@@ -2,7 +2,7 @@
 set -eu
 
 repo_dir=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
-grep -Eq 'cmd="dwm-screenshot clip"' "$repo_dir/config/hotkeys.toml"
+grep -Eq 'cmd="dwm-screenshot gui"' "$repo_dir/config/hotkeys.toml"
 
 work=$(mktemp -d)
 cleanup() {
