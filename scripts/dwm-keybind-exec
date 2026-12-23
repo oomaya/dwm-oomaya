@@ -50,6 +50,11 @@ a = json.loads(sys.argv[1])
 if isinstance(a, list) and a and all(isinstance(x, str) for x in a):
     os.execvp(a[0], a)' "${act#exec:}" >/dev/null 2>&1 &
 		;;
+	*"||"*|*"&&"*|*"|"*|*";"*)
+		# Shell command line (e.g. ghostty || kitty): run via shell so
+		# operators are not passed as argv to the first program.
+		sh -c "$act" >/dev/null 2>&1 &
+		;;
 	*)
 		if [ -n "$act" ]; then
 			python3 -c 'import os, shlex, sys
