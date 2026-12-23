@@ -21,6 +21,7 @@ eyebrow: Reference
 | `SUPER` + `SHIFT` + `Return` | Primary Terminal (Ghostty/Kitty) | `ghostty \|\| kitty` |
 | `SUPER` + `a` | Antigravity IDE | `antigravity-ide` |
 | `SUPER` + `SHIFT` + `a` | Antigravity CLI | `ghostty -e antigravity-cli \|\| kitty -e antigravity-cli` |
+| `SUPER` + `CTRL` + `a` | Antigravity Desktop | `antigravity` |
 | `SUPER` + `s` | Scratchpad Terminal | `dwm-scratchpad` |
 | `SUPER` + `c` | Control Center | `dwm-controlcenter` |
 | `ALT` + `c` | Control Center (VM safe) | `dwm-controlcenter` |
@@ -54,13 +55,11 @@ eyebrow: Reference
 
 | Keys | Description | Action |
 |------|-------------|--------|
-| `SUPER` + `u` | Screenshot Crop | `dwm-screenshot clip` |
-| `SUPER` + `CTRL` + `u` | Screenshot Fullscreen | `maim \| xclip -selection clipboard -t image/png \|\| xfce4-screenshooter -f -c` |
 | `SUPER` + `SHIFT` + `p` | Screenshot Area GUI | `dwm-screenshot gui` |
 | `SUPER` + `p` | Screenshot Active Screen | `dwm-screenshot screen` |
 | `Print` | Screenshot Menu | `dmenu-scrot` |
-| `SHIFT` + `Print` | Screenshot Area to Clip | `dwm-screenshot clip` |
-| `CTRL` + `Print` | Screenshot Full to Clip | `maim \| xclip -selection clipboard -t image/png \|\| xfce4-screenshooter -f -c` |
+| `SHIFT` + `Print` | Screenshot Region Clipboard | `maim --select \| xclip -selection clipboard -t image/png \|\| xfce4-screenshooter -r -c` |
+| `CTRL` + `Print` | Screenshot Screen Clipboard | `maim \| xclip -selection clipboard -t image/png \|\| xfce4-screenshooter -f -c` |
 
 ## Volume & Brightness
 
@@ -95,7 +94,7 @@ eyebrow: Reference
 | Keys | Description | Action |
 |------|-------------|--------|
 | `SUPER` + `i` | Add to master | `incnmaster(i=1)` |
-| `SUPER` + `SHIFT` + `i` | Remove from master | `incnmaster(i=-1)` |
+| `SUPER` + `SHIFT` + `i` | Increase inner gaps | `incrigaps(i=5)` |
 | `SUPER` + `h` | Shrink master | `setmfact(f=-0.05)` |
 | `SUPER` + `l` | Grow master | `setmfact(f=0.05)` |
 | `SUPER` + `CTRL` + `h` | Cfact grow | `setcfact(f=0.25)` |
@@ -113,7 +112,6 @@ eyebrow: Reference
 | `SUPER` + `t` | Tile layout | `setlayout(layout_idx=0)` |
 | `SUPER` + `SHIFT` + `f` | Monocle layout | `setlayout(layout_idx=1)` |
 | `SUPER` + `m` | Monocle layout | `setlayout(layout_idx=1)` |
-| `SUPER` + `CTRL` + `SHIFT` + `g` | Gaplessgrid layout | `setlayout(layout_idx=10)` |
 | `SUPER` + `CTRL` + `SHIFT` + `t` | Floating layout | `setlayout(layout_idx=13)` |
 | `SUPER` + `space` | Toggle prev layout | `setlayout` |
 | `SUPER` + `SHIFT` + `space` | Toggle float/tile | `togglefloating` |
@@ -124,14 +122,10 @@ eyebrow: Reference
 
 | Keys | Description | Action |
 |------|-------------|--------|
-| `SUPER` + `ALT` + `0` | Toggle vanity gaps | `togglegaps` |
-| `SUPER` + `ALT` + `equal` | Increase all gaps | `incrgaps(i=5)` |
-| `SUPER` + `ALT` + `minus` | Decrease all gaps | `incrgaps(i=-5)` |
-| `SUPER` + `ALT` + `SHIFT` + `equal` | Default vanity gaps | `defaultgaps` |
-| `SUPER` + `CTRL` + `t` | Toggle vanity gaps (alias) | `togglegaps` |
-| `SUPER` + `CTRL` + `SHIFT` + `d` | Default vanity gaps (alias) | `defaultgaps` |
-| `SUPER` + `CTRL` + `d` | Decrease all gaps (alias) | `incrgaps(i=-5)` |
-| `SUPER` + `CTRL` + `i` | Increase inner gaps | `incrigaps(i=5)` |
+| `SUPER` + `CTRL` + `t` | Toggle vanity gaps | `togglegaps` |
+| `SUPER` + `CTRL` + `equal` | Increase all gaps | `incrgaps(i=5)` |
+| `SUPER` + `CTRL` + `minus` | Decrease all gaps | `incrgaps(i=-5)` |
+| `SUPER` + `CTRL` + `SHIFT` + `equal` | Default vanity gaps | `defaultgaps` |
 | `SUPER` + `CTRL` + `SHIFT` + `i` | Decrease inner gaps | `incrigaps(i=-5)` |
 | `SUPER` + `CTRL` + `o` | Increase outer gaps | `incrogaps(i=5)` |
 | `SUPER` + `CTRL` + `SHIFT` + `o` | Decrease outer gaps | `incrogaps(i=-5)` |

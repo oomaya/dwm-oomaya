@@ -79,6 +79,7 @@ keys = [
   { mod="SUPER SHIFT",      key="Return",  desc="Primary Terminal (Ghostty/Kitty)", func="spawn", cmd="ghostty || kitty" },
   { mod="SUPER",            key="a",       desc="Antigravity IDE",         func="spawn",       cmd="antigravity-ide" },
   { mod="SUPER SHIFT",      key="a",       desc="Antigravity CLI",         func="spawn",       cmd="ghostty -e antigravity-cli || kitty -e antigravity-cli" },
+  { mod="SUPER CTRL",       key="a",       desc="Antigravity Desktop",     func="spawn",       cmd="antigravity" },
   { mod="SUPER",            key="s",       desc="Scratchpad Terminal",     func="spawn",       cmd="dwm-scratchpad" },
   { mod="SUPER",            key="c",       desc="Control Center",          func="spawn",       cmd="dwm-controlcenter" },
   { mod="ALT",              key="c",       desc="Control Center (VM safe)",func="spawn",       cmd="dwm-controlcenter" },
@@ -106,13 +107,11 @@ keys = [
   { mod="SUPER",            key="b",       desc="Toggle Bar",              func="togglebar" },
 
   # ── Screenshots ───────────────────────────────────────────────────────────────
-  { mod="SUPER",            key="u",       desc="Screenshot Crop",         func="spawn",       cmd="dwm-screenshot clip" },
-  { mod="SUPER CTRL",       key="u",       desc="Screenshot Fullscreen",   func="spawn",       cmd="maim | xclip -selection clipboard -t image/png || xfce4-screenshooter -f -c" },
   { mod="SUPER SHIFT",      key="p",       desc="Screenshot Area GUI",     func="spawn",       cmd="dwm-screenshot gui" },
   { mod="SUPER",            key="p",       desc="Screenshot Active Screen",func="spawn",       cmd="dwm-screenshot screen" },
   { mod="",                 key="Print",   desc="Screenshot Menu",         func="spawn",       cmd="dmenu-scrot" },
-  { mod="SHIFT",            key="Print",   desc="Screenshot Area to Clip", func="spawn",       cmd="dwm-screenshot clip" },
-  { mod="CTRL",             key="Print",   desc="Screenshot Full to Clip", func="spawn",       cmd="maim | xclip -selection clipboard -t image/png || xfce4-screenshooter -f -c" },
+  { mod="SHIFT",            key="Print",   desc="Screenshot Region Clipboard", func="spawn",       cmd="maim --select | xclip -selection clipboard -t image/png || xfce4-screenshooter -r -c" },
+  { mod="CTRL",             key="Print",   desc="Screenshot Screen Clipboard", func="spawn",       cmd="maim | xclip -selection clipboard -t image/png || xfce4-screenshooter -f -c" },
 
   # ── Volume & Brightness ───────────────────────────────────────────────────────
   { mod="",                 key="XF86AudioRaiseVolume",   desc="Volume up",     func="spawn",  cmd="dwm-volume up" },
@@ -138,7 +137,7 @@ keys = [
 
   # ── Master / Stack Sizing ─────────────────────────────────────────────────────
   { mod="SUPER",            key="i",       desc="Add to master",           func="incnmaster",  i=1 },
-  { mod="SUPER SHIFT",      key="i",       desc="Remove from master",      func="incnmaster",  i=-1 },
+  { mod="SUPER SHIFT",      key="i",       desc="Increase inner gaps",      func="incrigaps",  i=5 },
   { mod="SUPER",            key="h",       desc="Shrink master",           func="setmfact",    f=-0.05 },
   { mod="SUPER",            key="l",       desc="Grow master",             func="setmfact",    f=0.05 },
   { mod="SUPER CTRL",       key="h",       desc="Cfact grow",              func="setcfact",    f=0.25 },
@@ -153,7 +152,6 @@ keys = [
   { mod="SUPER",            key="t",       desc="Tile layout",             func="setlayout",   layout_idx=0 },
   { mod="SUPER SHIFT",      key="f",       desc="Monocle layout",          func="setlayout",   layout_idx=1 },
   { mod="SUPER",            key="m",       desc="Monocle layout",          func="setlayout",   layout_idx=1 },
-  { mod="SUPER CTRL SHIFT", key="g",       desc="Gaplessgrid layout",      func="setlayout",   layout_idx=10 },
   { mod="SUPER CTRL SHIFT", key="t",       desc="Floating layout",         func="setlayout",   layout_idx=13 },
   { mod="SUPER",            key="space",   desc="Toggle prev layout",      func="setlayout" },
   { mod="SUPER SHIFT",      key="space",   desc="Toggle float/tile",       func="togglefloating" },
@@ -161,14 +159,10 @@ keys = [
   { mod="SUPER CTRL",       key="w",       desc="Toggle tab mode",         func="tabmode",     i=-1 },
 
   # ── Vanity Gaps ───────────────────────────────────────────────────────────────
-  { mod="SUPER ALT",        key="0",       desc="Toggle vanity gaps",      func="togglegaps" },
-  { mod="SUPER ALT",        key="equal",   desc="Increase all gaps",       func="incrgaps",    i=5 },
-  { mod="SUPER ALT",        key="minus",   desc="Decrease all gaps",       func="incrgaps",    i=-5 },
-  { mod="SUPER ALT SHIFT",  key="equal",   desc="Default vanity gaps",     func="defaultgaps" },
-  { mod="SUPER CTRL",       key="t",       desc="Toggle vanity gaps (alias)", func="togglegaps" },
-  { mod="SUPER CTRL SHIFT", key="d",       desc="Default vanity gaps (alias)", func="defaultgaps" },
-  { mod="SUPER CTRL",       key="d",       desc="Decrease all gaps (alias)", func="incrgaps",  i=-5 },
-  { mod="SUPER CTRL",       key="i",       desc="Increase inner gaps",     func="incrigaps",   i=5 },
+  { mod="SUPER CTRL",       key="t",       desc="Toggle vanity gaps", func="togglegaps" },
+  { mod="SUPER CTRL",       key="equal",   desc="Increase all gaps",       func="incrgaps",    i=5 },
+  { mod="SUPER CTRL",       key="minus",   desc="Decrease all gaps",       func="incrgaps",    i=-5 },
+  { mod="SUPER CTRL SHIFT", key="equal",   desc="Default vanity gaps",     func="defaultgaps" },
   { mod="SUPER CTRL SHIFT", key="i",       desc="Decrease inner gaps",     func="incrigaps",   i=-5 },
   { mod="SUPER CTRL",       key="o",       desc="Increase outer gaps",     func="incrogaps",   i=5 },
   { mod="SUPER CTRL SHIFT", key="o",       desc="Decrease outer gaps",     func="incrogaps",   i=-5 },

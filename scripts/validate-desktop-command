@@ -26,11 +26,6 @@ KNOWN_TUI = {
         "      Did you mean 'antigravity-ide' (GUI editor)?\n"
         "      If running CLI, wrap with: '$terminal -e antigravity-cli' or 'ghostty -e antigravity-cli'."
     ),
-    "antigravity": (
-        "'antigravity' is an interactive terminal agent CLI requiring a TTY.\n"
-        "      Did you mean 'antigravity-ide' (GUI editor)?\n"
-        "      If running CLI, wrap with: '$terminal -e antigravity' or 'ghostty -e antigravity'."
-    ),
     "nvim": "Neovim requires a terminal. Wrap with '$terminal -e nvim' or 'ghostty -e nvim'.",
     "vim": "Vim requires a terminal. Wrap with '$terminal -e vim' or 'ghostty -e vim'.",
     "htop": "htop requires a terminal. Wrap with '$terminal -e htop' or 'ghostty -e htop'.",
